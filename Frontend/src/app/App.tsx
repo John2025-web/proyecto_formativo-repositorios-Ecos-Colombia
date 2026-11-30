@@ -19,7 +19,7 @@ import {
 import { getDestinationExtraDetail } from "@/app/destinationExtraDetails";
 import type { NavMapType } from "@/app/i18nEuropean";
 import colombiaLogo from "@/imports/image-removebg-preview.png";
-import { logout, getSession, getAdminUsers, getAdminReviews, createPlaceReview, getAdministrators, createAdministrator, deleteAdministrator, assignUserAsAdministrator, setUserStatus, censorReview, deleteReview, type AdminUser, type AdminReview, type AdminAccount } from "@/services/api";
+import { logout, getSession, getAdminUsers, getAdminReviews, createPlaceReview, getUserProfiles, saveUserProfile, getAdministrators, createAdministrator, deleteAdministrator, assignUserAsAdministrator, setUserStatus, censorReview, deleteReview, type AdminUser, type AdminReview, type AdminAccount, type UserProfileRecord } from "@/services/api";
 
 // ─── TRANSLATIONS ─────────────────────────────────────────────────────────────
 const TR: Record<string, Record<string, string>> = {
@@ -1624,6 +1624,43 @@ function SplashScreen({ user }: { user: UserType }) {
   );
 }
 
+function getFallbackInitialsAvatarUrl(name: string): string {
+  const safeName = encodeURIComponent((name || "Usuario").trim());
+  return `https://ui-avatars.com/api/?name=${safeName}&background=243C8F&color=ffffff&bold=true&size=160`;
+}
+
+function getEmailAssociatedAvatarUrl(email: string, name: string): string {
+  const fallback = getFallbackInitialsAvatarUrl(name || email || "Usuario");
+  const cleanEmail = (email || "").trim().toLowerCase();
+  if (!cleanEmail) return fallback;
+  return `https://unavatar.io/${encodeURIComponent(cleanEmail)}?fallback=${encodeURIComponent(fallback)}`;
+}
+
+function resolveUserAvatarUrl(
+  profile: UserProfileRecord | undefined,
+  fallbackName: string,
+  fallbackEmail = ""
+): string {
+  if (profile) {
+    if (!profile.usarFotoCorreo && profile.fotoUrl?.trim()) {
+      return profile.fotoUrl.trim();
+    }
+    const emailToUse = profile.correo?.trim() || fallbackEmail;
+    const nameToUse = profile.nombreUsuario?.trim() || fallbackName;
+    if (emailToUse) {
+      return getEmailAssociatedAvatarUrl(emailToUse, nameToUse);
+    }
+    if (profile.fotoUrl?.trim()) {
+      return profile.fotoUrl.trim();
+    }
+    return getFallbackInitialsAvatarUrl(nameToUse);
+  }
+  if (fallbackEmail) {
+    return getEmailAssociatedAvatarUrl(fallbackEmail, fallbackName);
+  }
+  return getFallbackInitialsAvatarUrl(fallbackName);
+}
+
 // ─── MAIN SCREEN ──────────────────────────────────────────────────────────────
 function AdminScreen({
   user,
@@ -2601,6 +2638,9 @@ function MainScreen({
   const [searchQuery, setSearchQuery] = useState("");
   const [activeExperienceChip, setActiveExperienceChip] = useState<string | null>(null);
   const [navSearchFocused, setNavSearchFocused] = useState(false);
+  const [userProfiles, setUserProfiles] = useState<Record<string, UserProfileRecord>>({});
+  const [myProfileOpen, setMyProfileOpen] = useState(false);
+  const [viewingAuthorName, setViewingAuthorName] = useState<string | null>(null);
   const navRef = useRef<HTMLDivElement>(null);
   const contactTr = CONTACT_SECTION_TR[lang] ?? CONTACT_SECTION_TR.EN;
   const blogTr = BLOG_SECTION_TR[lang] ?? BLOG_SECTION_TR.EN;
@@ -2632,10 +2672,107 @@ function MainScreen({
       .catch(() => {
         // Ignorar si la carga inicial de reseñas falla
       });
+
+    getUserProfiles()
+      .then((profilesMap) => {
+        if (!active) return;
+        const nameKey = user.name.trim().toLowerCase();
+        const existing = profilesMap[nameKey] ?? profilesMap[user.email.trim().toLowerCase()];
+        if (!existing) {
+          const defaultProfile: UserProfileRecord = {
+            nombreUsuario: user.name,
+            correo: user.email,
+            descripcion: "",
+            fotoUrl: "",
+            usarFotoCorreo: true,
+          };
+          profilesMap[nameKey] = defaultProfile;
+          void saveUserProfile(defaultProfile);
+        }
+        setUserProfiles({ ...profilesMap });
+      })
+      .catch(() => {
+        // Ignorar si la carga inicial de perfiles falla
+      });
+
     return () => {
       active = false;
     };
-  }, [user.token]);
+  }, [user.token, user.name, user.email]);
+
+  useEffect(() => {
+    if (!ratingTargetDest && !myProfileOpen && !viewingAuthorName) return;
+    getUserProfiles()
+      .then((profilesMap) => setUserProfiles((prev) => ({ ...prev, ...profilesMap })))
+      .catch(() => {});
+  }, [ratingTargetDest, myProfileOpen, viewingAuthorName]);
+
+  const currentUserProfile: UserProfileRecord =
+    userProfiles[user.name.trim().toLowerCase()] ??
+    userProfiles[user.email.trim().toLowerCase()] ?? {
+      nombreUsuario: user.name,
+      correo: user.email,
+      descripcion: "",
+      fotoUrl: "",
+      usarFotoCorreo: true,
+    };
+
+  const currentUserAvatarUrl = resolveUserAvatarUrl(currentUserProfile, user.name, user.email);
+
+  const getAuthorProfile = (authorName: string): UserProfileRecord => {
+    const cleanKey = authorName.trim().toLowerCase();
+    if (cleanKey === user.name.trim().toLowerCase()) {
+      return currentUserProfile;
+    }
+    return (
+      userProfiles[cleanKey] ?? {
+        nombreUsuario: authorName,
+        correo: "",
+        descripcion: "",
+        fotoUrl: "",
+        usarFotoCorreo: true,
+      }
+    );
+  };
+
+  const getAuthorAvatarUrl = (authorName: string): string => {
+    const prof = getAuthorProfile(authorName);
+    const fallbackEmail =
+      authorName.trim().toLowerCase() === user.name.trim().toLowerCase()
+        ? user.email
+        : prof.correo;
+    return resolveUserAvatarUrl(prof, authorName, fallbackEmail);
+  };
+
+  const getRecentReviewsByAuthor = (
+    authorName: string
+  ): { destId: number; destName: string; destImage: string; review: PlaceReviewItem }[] => {
+    const target = authorName.trim().toLowerCase();
+    const results: { destId: number; destName: string; destImage: string; review: PlaceReviewItem }[] = [];
+    for (const [destIdRaw, list] of Object.entries(placeReviews)) {
+      const destId = Number(destIdRaw);
+      const destObj = managedDestinations.find((d) => d.id === destId);
+      const destName = destObj ? getLocalizedPlaceName(destObj.name, lang) : `Lugar #${destId}`;
+      const destImage = destObj?.image ?? "";
+      for (const rev of list) {
+        if (rev.author.trim().toLowerCase() === target) {
+          results.push({ destId, destName, destImage, review: rev });
+        }
+      }
+    }
+    return results;
+  };
+
+  const handleSaveCurrentUserProfile = async (updated: UserProfileRecord) => {
+    const saved = await saveUserProfile(updated);
+    const nameKey = saved.nombreUsuario.trim().toLowerCase();
+    const emailKey = saved.correo.trim().toLowerCase();
+    setUserProfiles((prev) => ({
+      ...prev,
+      ...(nameKey ? { [nameKey]: saved } : {}),
+      ...(emailKey ? { [emailKey]: saved } : {}),
+    }));
+  };
 
   const getPlaceAverageRating = (destId: number): number => {
     const list = placeReviews[destId];
@@ -2956,23 +3093,52 @@ function MainScreen({
               <button onClick={() => { setUserMenuOpen(!userMenuOpen); setLangOpen(false); setActiveNav(null); setNotificationsOpen(false); }}
                 className="flex items-center gap-2.5 px-3 py-2 rounded-xl transition-all duration-200 hover:bg-gray-50"
                 style={{ border: "1.5px solid rgba(36,60,143,0.15)" }}>
-                <div className="w-7 h-7 rounded-lg flex items-center justify-center text-white text-xs font-bold" style={{ background: C.navy }}>{initials}</div>
+                <img
+                  src={currentUserAvatarUrl}
+                  alt={user.name}
+                  onError={(e) => {
+                    e.currentTarget.src = getFallbackInitialsAvatarUrl(user.name);
+                  }}
+                  className="w-7 h-7 rounded-lg object-cover"
+                  style={{ background: C.navy }}
+                />
                 <span className="text-sm font-medium" style={{ color: C.navy }}>{user.name.split(" ")[0]}</span>
               </button>
               {userMenuOpen && (
-                <div className="absolute right-0 top-full mt-2 w-52 rounded-xl overflow-hidden py-1" style={{ background: C.white, boxShadow: "0 8px 32px rgba(36,60,143,0.16)", border: "1px solid rgba(36,60,143,0.08)", zIndex: 60 }}>
-                  <div className="px-4 py-3 border-b" style={{ borderColor: "rgba(36,60,143,0.08)" }}>
-                    <p className="text-sm font-semibold" style={{ color: C.navy }}>{user.name}</p>
-                    <p className="text-xs truncate" style={{ color: "#9b9baf" }}>{user.email}</p>
-                    <span className="inline-flex items-center gap-1 mt-2 px-2 py-1 rounded-md text-[10px] font-semibold" style={{ color: user.role === "Administrador" ? C.red : C.navy, background: user.role === "Administrador" ? "rgba(238,66,102,0.08)" : "rgba(36,60,143,0.08)" }}>
-                      {user.role === "Administrador" ? <ShieldCheck size={11} /> : <UserRound size={11} />} {roleDisplay}
-                    </span>
+                <div className="absolute right-0 top-full mt-2 w-56 rounded-xl overflow-hidden py-1" style={{ background: C.white, boxShadow: "0 8px 32px rgba(36,60,143,0.16)", border: "1px solid rgba(36,60,143,0.08)", zIndex: 60 }}>
+                  <div className="px-4 py-3 border-b flex items-center gap-3" style={{ borderColor: "rgba(36,60,143,0.08)" }}>
+                    <img
+                      src={currentUserAvatarUrl}
+                      alt={user.name}
+                      onError={(e) => {
+                        e.currentTarget.src = getFallbackInitialsAvatarUrl(user.name);
+                      }}
+                      className="w-10 h-10 rounded-xl object-cover shrink-0"
+                      style={{ border: "1.5px solid rgba(36,60,143,0.15)" }}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold truncate" style={{ color: C.navy }}>{user.name}</p>
+                      <p className="text-xs truncate" style={{ color: "#9b9baf" }}>{user.email}</p>
+                      <span className="inline-flex items-center gap-1 mt-1.5 px-2 py-0.5 rounded-md text-[10px] font-semibold" style={{ color: user.role === "Administrador" ? C.red : C.navy, background: user.role === "Administrador" ? "rgba(238,66,102,0.08)" : "rgba(36,60,143,0.08)" }}>
+                        {user.role === "Administrador" ? <ShieldCheck size={11} /> : <UserRound size={11} />} {roleDisplay}
+                      </span>
+                    </div>
                   </div>
-                  <button className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm hover:bg-gray-50 transition-colors" style={{ color: "#5a5a72" }}><User size={14} /> {t("miPerfil")}</button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUserMenuOpen(false);
+                      setMyProfileOpen(true);
+                    }}
+                    className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm hover:bg-gray-50 transition-colors cursor-pointer"
+                    style={{ color: "#5a5a72" }}
+                  >
+                    <User size={14} /> {t("miPerfil")}
+                  </button>
                   <div className="px-4 py-2 hover:bg-gray-50 transition-colors">
                     <SupportQuickAccess defaultEmail={user.email} defaultName={user.name} roleLabel={roleDisplay} label={t("supportHelp")} textColor="#5a5a72" lang={lang} />
                   </div>
-                  <button onClick={() => { setUserMenuOpen(false); onLogout(); }} className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm hover:bg-red-50 transition-colors" style={{ color: C.red }}><LogOut size={14} /> {t("cerrarSesion")}</button>
+                  <button onClick={() => { setUserMenuOpen(false); onLogout(); }} className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm hover:bg-red-50 transition-colors cursor-pointer" style={{ color: C.red }}><LogOut size={14} /> {t("cerrarSesion")}</button>
                 </div>
               )}
             </div>
@@ -3297,8 +3463,26 @@ function MainScreen({
                 <SupportQuickAccess defaultEmail={user.email} defaultName={user.name} roleLabel={roleDisplay} label={t("supportHelp")} textColor={C.navy} lang={lang} />
               </div>
               <div className="flex items-center justify-between pt-2">
-                <span className="text-sm font-medium" style={{ color: C.navy }}>{user.name}</span>
-                <button onClick={onLogout} className="text-xs font-semibold flex items-center gap-1" style={{ color: C.red }}><LogOut size={13} /> {t("cerrarSesion")}</button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setMyProfileOpen(true);
+                  }}
+                  className="flex items-center gap-2 text-sm font-medium cursor-pointer"
+                  style={{ color: C.navy }}
+                >
+                  <img
+                    src={currentUserAvatarUrl}
+                    alt={user.name}
+                    onError={(e) => {
+                      e.currentTarget.src = getFallbackInitialsAvatarUrl(user.name);
+                    }}
+                    className="w-6 h-6 rounded-full object-cover"
+                  />
+                  <span>{user.name} · {t("miPerfil")}</span>
+                </button>
+                <button onClick={onLogout} className="text-xs font-semibold flex items-center gap-1 cursor-pointer" style={{ color: C.red }}><LogOut size={13} /> {t("cerrarSesion")}</button>
               </div>
             </div>
           </div>
@@ -3418,7 +3602,38 @@ function MainScreen({
           reviews={placeReviews[activeRatingDest.id] ?? []}
           onClose={() => setRatingTargetDest(null)}
           onSubmit={(stars, comment) => handleAddPlaceReview(activeRatingDest.id, stars, comment)}
+          getAuthorAvatarUrl={getAuthorAvatarUrl}
+          onViewAuthorProfile={(authorName) => setViewingAuthorName(authorName)}
           t={t}
+        />
+      )}
+
+      {/* ── MY PROFILE MODAL (Dashboard -> Mi perfil) ── */}
+      {myProfileOpen && (
+        <MyProfileModal
+          user={user}
+          profile={currentUserProfile}
+          recentReviews={getRecentReviewsByAuthor(user.name)}
+          onClose={() => setMyProfileOpen(false)}
+          onSave={handleSaveCurrentUserProfile}
+          onOpenPlace={(destId) => {
+            const target = localizedDestinations.find((d) => d.id === destId);
+            if (target) {
+              setMyProfileOpen(false);
+              openModal(target, "historia");
+            }
+          }}
+        />
+      )}
+
+      {/* ── PUBLIC USER PROFILE MODAL (Al pulsar en el perfil o nombre en una reseña) ── */}
+      {viewingAuthorName && (
+        <PublicUserProfileModal
+          authorName={viewingAuthorName}
+          profile={getAuthorProfile(viewingAuthorName)}
+          avatarUrl={getAuthorAvatarUrl(viewingAuthorName)}
+          recentReviews={getRecentReviewsByAuthor(viewingAuthorName)}
+          onClose={() => setViewingAuthorName(null)}
         />
       )}
     </div>
@@ -3489,12 +3704,16 @@ function RatingReviewModal({
   reviews,
   onClose,
   onSubmit,
+  getAuthorAvatarUrl,
+  onViewAuthorProfile,
   t,
 }: {
   dest: typeof destinations[0];
   reviews: PlaceReviewItem[];
   onClose: () => void;
   onSubmit: (stars: number, comment: string) => void;
+  getAuthorAvatarUrl: (authorName: string) => string;
+  onViewAuthorProfile: (authorName: string) => void;
   t: (k: string) => string;
 }) {
   const [stars, setStars] = useState<number>(5);
@@ -3597,7 +3816,7 @@ function RatingReviewModal({
 
           <button
             type="submit"
-            className="w-full flex items-center justify-center gap-2 py-3 rounded-xl text-xs font-semibold text-white transition-all hover:opacity-90 active:scale-95"
+            className="w-full flex items-center justify-center gap-2 py-3 rounded-xl text-xs font-semibold text-white transition-all hover:opacity-90 active:scale-95 cursor-pointer"
             style={{ background: C.red }}
           >
             <Star size={14} fill="white" /> {t("submitReviewBtn")}
@@ -3614,23 +3833,468 @@ function RatingReviewModal({
                 <Star size={12} fill={C.yellow} style={{ color: "#eab308" }} /> {dest.rating.toFixed(1)}
               </span>
             </div>
-            <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
-              {reviews.map((rev) => (
-                <div
-                  key={rev.id}
-                  className="p-3 rounded-xl text-xs"
-                  style={{ background: "#f8fafc", border: "1px solid rgba(36,60,143,0.08)" }}
-                >
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="font-semibold" style={{ color: C.navy }}>{rev.author}</span>
-                    <span className="font-bold" style={{ color: "#eab308" }}>{"★".repeat(rev.stars)} ({rev.stars.toFixed(1)})</span>
+            <div className="space-y-2.5 max-h-48 overflow-y-auto pr-1">
+              {reviews.map((rev) => {
+                const avatarSrc = getAuthorAvatarUrl(rev.author);
+                return (
+                  <div
+                    key={rev.id}
+                    className="p-3 rounded-xl text-xs"
+                    style={{ background: "#f8fafc", border: "1px solid rgba(36,60,143,0.08)" }}
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <button
+                        type="button"
+                        onClick={() => onViewAuthorProfile(rev.author)}
+                        title={`Ver perfil y reseñas recientes de ${rev.author}`}
+                        className="flex items-center gap-2 text-left group cursor-pointer"
+                      >
+                        <img
+                          src={avatarSrc}
+                          alt={rev.author}
+                          onError={(e) => {
+                            e.currentTarget.src = getFallbackInitialsAvatarUrl(rev.author);
+                          }}
+                          className="w-6 h-6 rounded-full object-cover shrink-0 transition-transform group-hover:scale-105"
+                          style={{ border: "1px solid rgba(36,60,143,0.18)" }}
+                        />
+                        <span className="font-semibold group-hover:underline" style={{ color: C.navy }}>
+                          {rev.author}
+                        </span>
+                        <span
+                          className="px-1.5 py-0.5 rounded text-[10px] font-medium"
+                          style={{ background: "rgba(36,60,143,0.08)", color: C.navy }}
+                        >
+                          Ver perfil
+                        </span>
+                      </button>
+                      <span className="font-bold shrink-0" style={{ color: "#eab308" }}>
+                        {"★".repeat(rev.stars)} ({rev.stars.toFixed(1)})
+                      </span>
+                    </div>
+                    <p style={{ color: "#475569", fontWeight: 300 }}>{rev.comment}</p>
                   </div>
-                  <p style={{ color: "#475569", fontWeight: 300 }}>{rev.comment}</p>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+// ─── MY PROFILE MODAL (Dashboard -> Mi perfil) ───────────────────────────────
+function MyProfileModal({
+  user,
+  profile,
+  recentReviews,
+  onClose,
+  onSave,
+  onOpenPlace,
+}: {
+  user: UserType;
+  profile: UserProfileRecord;
+  recentReviews: { destId: number; destName: string; destImage: string; review: PlaceReviewItem }[];
+  onClose: () => void;
+  onSave: (updated: UserProfileRecord) => Promise<void>;
+  onOpenPlace: (destId: number) => void;
+}) {
+  const [descripcion, setDescripcion] = useState(profile.descripcion || "");
+  const [usarFotoCorreo, setUsarFotoCorreo] = useState(profile.usarFotoCorreo);
+  const [fotoUrl, setFotoUrl] = useState(profile.fotoUrl || "");
+  const [saving, setSaving] = useState(false);
+  const [savedNotice, setSavedNotice] = useState("");
+
+  const previewAvatarUrl = resolveUserAvatarUrl(
+    {
+      nombreUsuario: user.name,
+      correo: user.email,
+      descripcion,
+      fotoUrl,
+      usarFotoCorreo,
+    },
+    user.name,
+    user.email
+  );
+
+  const handleManualFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setFotoUrl(reader.result);
+        setUsarFotoCorreo(false);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setSavedNotice("");
+    try {
+      await onSave({
+        nombreUsuario: user.name,
+        correo: user.email,
+        descripcion: descripcion.trim(),
+        fotoUrl: fotoUrl.trim(),
+        usarFotoCorreo,
+      });
+      setSavedNotice("Perfil actualizado correctamente.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-[75] flex items-center justify-center p-4"
+      style={{ background: "rgba(10,18,50,0.62)", backdropFilter: "blur(4px)" }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        className="w-full max-w-lg bg-white rounded-2xl overflow-hidden flex flex-col"
+        style={{
+          maxHeight: "90vh",
+          boxShadow: "0 28px 72px rgba(10,18,50,0.34)",
+          fontFamily: "'Poppins', sans-serif",
+        }}
+      >
+        <div
+          className="px-6 py-5 flex items-center justify-between"
+          style={{ background: C.navy, color: C.white }}
+        >
+          <div className="flex items-center gap-3.5">
+            <img
+              src={previewAvatarUrl}
+              alt={user.name}
+              onError={(e) => {
+                e.currentTarget.src = getFallbackInitialsAvatarUrl(user.name);
+              }}
+              className="w-14 h-14 rounded-2xl object-cover shrink-0"
+              style={{ border: "2.5px solid rgba(255,255,255,0.85)" }}
+            />
+            <div>
+              <span
+                className="inline-block px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wider mb-1"
+                style={{ background: "rgba(244,211,94,0.22)", color: C.yellow }}
+              >
+                Mi perfil
+              </span>
+              <h3 className="text-lg font-bold leading-tight">{user.name}</h3>
+              <p className="text-xs opacity-80">{user.email}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-2 rounded-xl hover:bg-white/15 transition-colors cursor-pointer"
+            style={{ color: C.white }}
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="p-6 overflow-y-auto space-y-5">
+          {savedNotice && (
+            <div
+              className="px-4 py-2.5 rounded-xl text-xs font-semibold"
+              style={{ background: "#e7f7f2", color: "#1b806d" }}
+            >
+              {savedNotice}
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <label className="block text-xs font-bold mb-2" style={{ color: C.navy }}>
+                Imagen de perfil
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-2.5">
+                <button
+                  type="button"
+                  onClick={() => setUsarFotoCorreo(true)}
+                  className="px-3.5 py-2.5 rounded-xl text-xs font-semibold text-left transition-all cursor-pointer flex items-center gap-2"
+                  style={{
+                    background: usarFotoCorreo ? "rgba(36,60,143,0.10)" : "#f8fafc",
+                    color: C.navy,
+                    border: usarFotoCorreo
+                      ? `1.5px solid ${C.navy}`
+                      : "1.5px solid rgba(36,60,143,0.14)",
+                  }}
+                >
+                  <Mail size={14} style={{ color: C.red, flexShrink: 0 }} />
+                  <span>Tomar imagen del correo asociado</span>
+                </button>
+
+                <label
+                  className="px-3.5 py-2.5 rounded-xl text-xs font-semibold text-left transition-all cursor-pointer flex items-center gap-2"
+                  style={{
+                    background: !usarFotoCorreo ? "rgba(36,60,143,0.10)" : "#f8fafc",
+                    color: C.navy,
+                    border: !usarFotoCorreo
+                      ? `1.5px solid ${C.navy}`
+                      : "1.5px solid rgba(36,60,143,0.14)",
+                  }}
+                >
+                  <User size={14} style={{ color: C.navy, flexShrink: 0 }} />
+                  <span>Subir imagen manual desde equipo</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleManualFileUpload}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+
+              <input
+                type="text"
+                value={usarFotoCorreo ? "" : fotoUrl.startsWith("data:") ? "" : fotoUrl}
+                onChange={(e) => {
+                  setFotoUrl(e.target.value);
+                  setUsarFotoCorreo(false);
+                }}
+                placeholder="O pega aquí la URL de una imagen personalizada (https://...)"
+                className="w-full px-3.5 py-2.5 rounded-xl text-xs outline-none"
+                style={{
+                  border: "1.5px solid rgba(36,60,143,0.16)",
+                  background: "#fafafa",
+                  color: "#1e293b",
+                }}
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold mb-1.5" style={{ color: C.navy }}>
+                Descripción del perfil
+              </label>
+              <textarea
+                rows={3}
+                value={descripcion}
+                onChange={(e) => setDescripcion(e.target.value)}
+                placeholder="Escribe una breve descripción sobre ti, tus gustos de viaje o tus lugares favoritos de Colombia..."
+                className="w-full px-3.5 py-2.5 rounded-xl text-xs outline-none resize-none"
+                style={{
+                  border: "1.5px solid rgba(36,60,143,0.16)",
+                  background: "#fafafa",
+                  color: "#1e293b",
+                }}
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={saving}
+              className="w-full py-2.5 rounded-xl text-xs font-semibold text-white transition-all hover:opacity-90 cursor-pointer"
+              style={{ background: C.red }}
+            >
+              {saving ? "Guardando..." : "Guardar cambios del perfil"}
+            </button>
+          </form>
+
+          <div className="pt-4 border-t" style={{ borderColor: "rgba(36,60,143,0.10)" }}>
+            <div className="flex items-center justify-between mb-3">
+              <h4 className="text-sm font-bold" style={{ color: C.navy }}>
+                Mis reseñas recientes
+              </h4>
+              <span
+                className="px-2.5 py-0.5 rounded-full text-xs font-semibold"
+                style={{ background: "rgba(36,60,143,0.08)", color: C.navy }}
+              >
+                {recentReviews.length} {recentReviews.length === 1 ? "reseña" : "reseñas"}
+              </span>
+            </div>
+
+            {recentReviews.length === 0 ? (
+              <div
+                className="p-4 rounded-xl text-center text-xs"
+                style={{ background: "#f8fafc", color: "#64748b", border: "1px solid rgba(36,60,143,0.08)" }}
+              >
+                Aún no has escrito reseñas. ¡Califica cualquier destino con estrellas para que aparezcan aquí!
+              </div>
+            ) : (
+              <div className="space-y-2.5 max-h-52 overflow-y-auto pr-1">
+                {recentReviews.map(({ destId, destName, destImage, review }) => (
+                  <div
+                    key={review.id}
+                    className="p-3 rounded-xl flex items-start gap-3"
+                    style={{ background: "#f8fafc", border: "1px solid rgba(36,60,143,0.08)" }}
+                  >
+                    {destImage && (
+                      <img
+                        src={destImage}
+                        alt={destName}
+                        className="w-11 h-11 rounded-lg object-cover shrink-0"
+                      />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => onOpenPlace(destId)}
+                          className="text-xs font-bold hover:underline text-left truncate cursor-pointer"
+                          style={{ color: C.navy }}
+                        >
+                          {destName}
+                        </button>
+                        <span className="text-xs font-bold shrink-0" style={{ color: "#eab308" }}>
+                          {"★".repeat(review.stars)} ({review.stars.toFixed(1)})
+                        </span>
+                      </div>
+                      <p className="text-xs mt-1 leading-relaxed" style={{ color: "#475569", fontWeight: 300 }}>
+                        {review.comment}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── PUBLIC USER PROFILE MODAL (Al pulsar en el autor de una reseña) ─────────
+function PublicUserProfileModal({
+  authorName,
+  profile,
+  avatarUrl,
+  recentReviews,
+  onClose,
+}: {
+  authorName: string;
+  profile: UserProfileRecord;
+  avatarUrl: string;
+  recentReviews: { destId: number; destName: string; destImage: string; review: PlaceReviewItem }[];
+  onClose: () => void;
+}) {
+  return (
+    <div
+      className="fixed inset-0 z-[80] flex items-center justify-center p-4"
+      style={{ background: "rgba(10,18,50,0.65)", backdropFilter: "blur(4px)" }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        className="w-full max-w-md bg-white rounded-2xl overflow-hidden flex flex-col"
+        style={{
+          maxHeight: "88vh",
+          boxShadow: "0 28px 72px rgba(10,18,50,0.36)",
+          fontFamily: "'Poppins', sans-serif",
+        }}
+      >
+        <div
+          className="px-6 py-5 flex items-center justify-between"
+          style={{ background: C.navy, color: C.white }}
+        >
+          <div className="flex items-center gap-3.5">
+            <img
+              src={avatarUrl}
+              alt={authorName}
+              onError={(e) => {
+                e.currentTarget.src = getFallbackInitialsAvatarUrl(authorName);
+              }}
+              className="w-14 h-14 rounded-2xl object-cover shrink-0"
+              style={{ border: "2.5px solid rgba(255,255,255,0.85)" }}
+            />
+            <div>
+              <span
+                className="inline-block px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wider mb-1"
+                style={{ background: "rgba(244,211,94,0.22)", color: C.yellow }}
+              >
+                Perfil de viajero
+              </span>
+              <h3 className="text-lg font-bold leading-tight">{authorName}</h3>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-2 rounded-xl hover:bg-white/15 transition-colors cursor-pointer"
+            style={{ color: C.white }}
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="p-6 overflow-y-auto space-y-5">
+          <div>
+            <h4 className="text-xs font-bold uppercase tracking-wider mb-1.5" style={{ color: "#8b94ab" }}>
+              Descripción
+            </h4>
+            <div
+              className="p-3.5 rounded-xl text-xs leading-relaxed"
+              style={{ background: "#f8fafc", color: "#334155", border: "1px solid rgba(36,60,143,0.10)" }}
+            >
+              {profile.descripcion?.trim()
+                ? profile.descripcion
+                : "Explorador y viajero apasionado por descubrir los destinos de Ecos Colombia."}
+            </div>
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-3">
+              <h4 className="text-sm font-bold" style={{ color: C.navy }}>
+                Reseñas recientes de {authorName}
+              </h4>
+              <span
+                className="px-2.5 py-0.5 rounded-full text-xs font-semibold"
+                style={{ background: "rgba(36,60,143,0.08)", color: C.navy }}
+              >
+                {recentReviews.length} {recentReviews.length === 1 ? "reseña" : "reseñas"}
+              </span>
+            </div>
+
+            {recentReviews.length === 0 ? (
+              <div
+                className="p-4 rounded-xl text-center text-xs"
+                style={{ background: "#f8fafc", color: "#64748b", border: "1px solid rgba(36,60,143,0.08)" }}
+              >
+                No hay reseñas recientes disponibles para este usuario.
+              </div>
+            ) : (
+              <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
+                {recentReviews.map(({ destName, destImage, review }) => (
+                  <div
+                    key={review.id}
+                    className="p-3 rounded-xl flex items-start gap-3"
+                    style={{ background: "#f8fafc", border: "1px solid rgba(36,60,143,0.08)" }}
+                  >
+                    {destImage && (
+                      <img
+                        src={destImage}
+                        alt={destName}
+                        className="w-10 h-10 rounded-lg object-cover shrink-0"
+                      />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold truncate" style={{ color: C.navy }}>
+                          {destName}
+                        </span>
+                        <span className="text-xs font-bold shrink-0" style={{ color: "#eab308" }}>
+                          {"★".repeat(review.stars)} ({review.stars.toFixed(1)})
+                        </span>
+                      </div>
+                      <p className="text-xs mt-1 leading-relaxed" style={{ color: "#475569", fontWeight: 300 }}>
+                        {review.comment}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   );

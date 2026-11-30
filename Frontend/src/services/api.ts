@@ -751,3 +751,83 @@ export async function sendSupportEmail(data: {
     }>;
 }
 
+export interface UserProfileRecord {
+    nombreUsuario: string;
+    correo: string;
+    descripcion: string;
+    fotoUrl: string;
+    usarFotoCorreo: boolean;
+}
+
+const LOCAL_PROFILES_STORAGE_KEY = "ecos_user_profiles_v1";
+
+function loadLocalProfilesCache(): Record<string, UserProfileRecord> {
+    if (typeof window === "undefined") return {};
+    try {
+        const raw = window.localStorage.getItem(LOCAL_PROFILES_STORAGE_KEY);
+        if (!raw) return {};
+        return JSON.parse(raw) as Record<string, UserProfileRecord>;
+    } catch {
+        return {};
+    }
+}
+
+function saveLocalProfilesCache(map: Record<string, UserProfileRecord>) {
+    if (typeof window === "undefined") return;
+    try {
+        window.localStorage.setItem(LOCAL_PROFILES_STORAGE_KEY, JSON.stringify(map));
+    } catch {
+        // Ignorar si excede cuota
+    }
+}
+
+export async function getUserProfiles(): Promise<Record<string, UserProfileRecord>> {
+    const localMap = loadLocalProfilesCache();
+    try {
+        const response = await fetch(`${API_URL}/api/Recena/perfiles`, {
+            credentials: "include"
+        });
+        if (response.ok) {
+            const list = (await response.json()) as UserProfileRecord[];
+            for (const item of list) {
+                const key = (item.nombreUsuario || item.correo || "").trim().toLowerCase();
+                if (key) {
+                    localMap[key] = item;
+                }
+                if (item.correo) {
+                    localMap[item.correo.trim().toLowerCase()] = item;
+                }
+            }
+            saveLocalProfilesCache(localMap);
+        }
+    } catch {
+        // Usar respaldo local si el backend no responde
+    }
+    return localMap;
+}
+
+export async function saveUserProfile(profile: UserProfileRecord): Promise<UserProfileRecord> {
+    const localMap = loadLocalProfilesCache();
+    const nameKey = profile.nombreUsuario.trim().toLowerCase();
+    const emailKey = profile.correo.trim().toLowerCase();
+    if (nameKey) localMap[nameKey] = profile;
+    if (emailKey) localMap[emailKey] = profile;
+    saveLocalProfilesCache(localMap);
+
+    try {
+        const response = await fetch(`${API_URL}/api/Recena/perfiles`, {
+            method: "POST",
+            credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(profile)
+        });
+        if (response.ok) {
+            return (await response.json()) as UserProfileRecord;
+        }
+    } catch {
+        // Ya quedó guardado en caché local
+    }
+    return profile;
+}
+
+

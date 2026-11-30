@@ -419,6 +419,106 @@ namespace ApiPrueba.Controllers
 
             return Ok(target);
         }
+
+        private static readonly string PersistedProfilesStorePath =
+            Path.Combine(Path.GetTempPath(), "ecos_colombia_profiles_v1.json");
+
+        private static readonly object ProfilesDiskLock = new();
+
+        private static readonly ConcurrentDictionary<string, PublicUserProfileDto> InMemoryProfiles =
+            new(StringComparer.OrdinalIgnoreCase);
+
+        private static void LoadProfilesFromDisk()
+        {
+            try
+            {
+                lock (ProfilesDiskLock)
+                {
+                    if (!System.IO.File.Exists(PersistedProfilesStorePath)) return;
+                    var json = System.IO.File.ReadAllText(PersistedProfilesStorePath);
+                    var items = System.Text.Json.JsonSerializer.Deserialize<List<PublicUserProfileDto>>(json);
+                    if (items == null) return;
+                    foreach (var p in items)
+                    {
+                        var key = !string.IsNullOrWhiteSpace(p.NombreUsuario)
+                            ? p.NombreUsuario.Trim()
+                            : p.Correo?.Trim() ?? string.Empty;
+                        if (!string.IsNullOrEmpty(key))
+                        {
+                            InMemoryProfiles[key] = p;
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // Ignorar error de lectura
+            }
+        }
+
+        private static void SaveProfilesToDisk()
+        {
+            try
+            {
+                lock (ProfilesDiskLock)
+                {
+                    var list = InMemoryProfiles.Values.ToList();
+                    var json = System.Text.Json.JsonSerializer.Serialize(list);
+                    System.IO.File.WriteAllText(PersistedProfilesStorePath, json);
+                }
+            }
+            catch
+            {
+                // Ignorar error de escritura
+            }
+        }
+
+        [HttpGet("perfiles")]
+        [AllowAnonymous]
+        public IActionResult GetPerfiles()
+        {
+            LoadProfilesFromDisk();
+            return Ok(InMemoryProfiles.Values.ToList());
+        }
+
+        [HttpPost("perfiles")]
+        [AllowAnonymous]
+        public IActionResult SavePerfil([FromBody] PublicUserProfileDto dto)
+        {
+            if (dto == null || (string.IsNullOrWhiteSpace(dto.NombreUsuario) && string.IsNullOrWhiteSpace(dto.Correo)))
+            {
+                return BadRequest(new { mensaje = "Nombre o correo requerido para guardar el perfil." });
+            }
+
+            LoadProfilesFromDisk();
+            var key = !string.IsNullOrWhiteSpace(dto.NombreUsuario)
+                ? dto.NombreUsuario.Trim()
+                : dto.Correo.Trim();
+
+            var cleanProfile = new PublicUserProfileDto
+            {
+                NombreUsuario = dto.NombreUsuario?.Trim() ?? string.Empty,
+                Correo = dto.Correo?.Trim() ?? string.Empty,
+                Descripcion = dto.Descripcion?.Trim() ?? string.Empty,
+                FotoUrl = dto.FotoUrl?.Trim() ?? string.Empty,
+                UsarFotoCorreo = dto.UsarFotoCorreo,
+                ActualizadoEn = DateTime.UtcNow
+            };
+
+            InMemoryProfiles[key] = cleanProfile;
+            SaveProfilesToDisk();
+            return Ok(cleanProfile);
+        }
+    }
+
+    public class PublicUserProfileDto
+    {
+        public string NombreUsuario { get; set; } = string.Empty;
+        public string Correo { get; set; } = string.Empty;
+        public string Descripcion { get; set; } = string.Empty;
+        public string FotoUrl { get; set; } = string.Empty;
+        public bool UsarFotoCorreo { get; set; } = true;
+        public DateTime ActualizadoEn { get; set; } = DateTime.UtcNow;
     }
 
     public class CensurarResenaRequest
