@@ -16,6 +16,7 @@ import {
   getLocalizedNavItemsMap,
   getLocalizedPlaceName,
 } from "@/app/i18nDestinations";
+import { getDestinationExtraDetail } from "@/app/destinationExtraDetails";
 import type { NavMapType } from "@/app/i18nEuropean";
 import colombiaLogo from "@/imports/image-removebg-preview.png";
 import { logout, getSession, getAdminUsers, getAdminReviews, getAdministrators, createAdministrator, setUserStatus, censorReview, deleteReview, type AdminUser, type AdminReview, type AdminAccount } from "@/services/api";
@@ -1967,6 +1968,7 @@ function MainScreen({ user, onLogout, t, lang, setLang }: { user: UserType; onLo
           onOpenMaps={openMaps}
           onRateClick={() => setRatingTargetDest(activeModalDest)}
           t={t}
+          lang={lang}
         />
       )}
 
@@ -2235,10 +2237,17 @@ function FloatingMap({ onOpenDestination, onOpenMaps, t, destinationsList, lang 
 }
 
 // ─── DESTINATION MODAL ────────────────────────────────────────────────────────
-function DestModal({ dest, activeTab, setActiveTab, onClose, onOpenMaps, onRateClick, t }: {
+function DestModal({ dest, activeTab, setActiveTab, onClose, onOpenMaps, onRateClick, t, lang = "ES" }: {
   dest: typeof destinations[0]; activeTab: TabKey; setActiveTab: (t: TabKey) => void;
-  onClose: () => void; onOpenMaps: (q: string) => void; onRateClick: () => void; t: (k: string) => string;
+  onClose: () => void; onOpenMaps: (q: string) => void; onRateClick: () => void; t: (k: string) => string; lang?: string;
 }) {
+  const [openEventIdx, setOpenEventIdx] = useState<number | null>(null);
+  const extraDetail = getDestinationExtraDetail(dest.id, lang);
+
+  useEffect(() => {
+    setOpenEventIdx(null);
+  }, [dest.id, activeTab]);
+
   const tabs: { key: TabKey; label: string; icon: React.ReactNode }[] = [
     { key: "historia", label: t("tabHistoria"), icon: <BookOpen size={14} /> },
     { key: "cultura", label: t("tabCultura"), icon: <Globe size={14} /> },
@@ -2247,9 +2256,13 @@ function DestModal({ dest, activeTab, setActiveTab, onClose, onOpenMaps, onRateC
     { key: "restaurantes", label: t("tabRestaurantes"), icon: <Utensils size={14} /> },
   ];
 
+  const fullHistoria = extraDetail?.extraHistoria
+    ? `${dest.historia}\n\n${extraDetail.extraHistoria}`
+    : dest.historia;
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 md:p-6" style={{ background: "rgba(10,18,50,0.72)", backdropFilter: "blur(4px)" }} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="relative w-full bg-white flex flex-col overflow-hidden" style={{ maxWidth: 900, maxHeight: "90vh", borderRadius: 24, boxShadow: "0 32px 80px rgba(10,18,50,0.35)" }}>
+      <div className="relative w-full bg-white flex flex-col overflow-hidden" style={{ maxWidth: 960, maxHeight: "90vh", borderRadius: 24, boxShadow: "0 32px 80px rgba(10,18,50,0.35)" }}>
         <button onClick={onClose} className="absolute top-4 right-4 z-10 w-9 h-9 rounded-full flex items-center justify-center transition-all hover:opacity-80" style={{ background: "rgba(10,18,50,0.4)", color: "white" }}><X size={18} /></button>
 
         <div className="relative flex-shrink-0" style={{ height: 280 }}>
@@ -2285,7 +2298,7 @@ function DestModal({ dest, activeTab, setActiveTab, onClose, onOpenMaps, onRateC
           {activeTab === "historia" && (
             <div>
               <h3 className="text-lg font-bold mb-4" style={{ color: C.navy }}>{t("historyOf")} {dest.name}</h3>
-              {dest.historia.split("\n\n").map((para, i) => (
+              {fullHistoria.split("\n\n").map((para, i) => (
                 <p key={i} className="text-sm leading-relaxed mb-4" style={{ color: "#5a5a72", fontWeight: 300 }}>{para}</p>
               ))}
             </div>
@@ -2302,31 +2315,73 @@ function DestModal({ dest, activeTab, setActiveTab, onClose, onOpenMaps, onRateC
             <div>
               <h3 className="text-lg font-bold mb-5" style={{ color: C.navy }}>{t("upcomingEvents")}</h3>
               <div className="flex flex-col gap-3">
-                {dest.eventos.map((ev, i) => (
-                  <div key={i} className="flex items-center gap-4 p-4 rounded-xl" style={{ background: "#F7F7F7" }}>
-                    <span className="text-2xl">{ev.icono}</span>
-                    <div className="flex-1"><p className="text-sm font-semibold" style={{ color: C.navy }}>{ev.nombre}</p><p className="text-xs mt-0.5" style={{ color: "#717182" }}>{ev.fecha}</p></div>
-                    <button className="px-3 py-1.5 rounded-lg text-xs text-white" style={{ background: C.red, fontWeight: 600 }}>Info</button>
-                  </div>
-                ))}
+                {dest.eventos.map((ev, i) => {
+                  const isInfoOpen = openEventIdx === i;
+                  const eventDescription =
+                    extraDetail?.eventosInfo[i] ??
+                    `Evento cultural y turístico tradicional de ${dest.name} (${dest.region}), celebrado en ${ev.fecha}. Reúne muestras folclóricas, música en vivo, gastronomía típica y actividades abiertas para visitantes nacionales e internacionales.`;
+                  return (
+                    <div key={i} className="rounded-xl overflow-hidden transition-all" style={{ background: "#F7F7F7", border: isInfoOpen ? `1.5px solid rgba(36,60,143,0.22)` : "1.5px solid transparent" }}>
+                      <div className="flex items-center gap-4 p-4">
+                        <span className="text-2xl">{ev.icono}</span>
+                        <div className="flex-1">
+                          <p className="text-sm font-semibold" style={{ color: C.navy }}>{ev.nombre}</p>
+                          <p className="text-xs mt-0.5" style={{ color: "#717182" }}>{ev.fecha}</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setOpenEventIdx(isInfoOpen ? null : i)}
+                          className="px-3.5 py-1.5 rounded-lg text-xs text-white transition-all hover:opacity-90 active:scale-95 cursor-pointer flex items-center gap-1"
+                          style={{ background: isInfoOpen ? C.navy : C.red, fontWeight: 600 }}
+                        >
+                          Info {isInfoOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                        </button>
+                      </div>
+                      {isInfoOpen && (
+                        <div className="px-4 pb-4 pt-1">
+                          <div className="rounded-lg bg-white p-3.5 text-xs leading-relaxed" style={{ color: "#4b5563", border: "1px solid rgba(36,60,143,0.10)" }}>
+                            <p className="font-semibold mb-1" style={{ color: C.navy }}>
+                              {ev.icono} {ev.nombre} · {ev.fecha}
+                            </p>
+                            <p style={{ fontWeight: 300 }}>{eventDescription}</p>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}
           {activeTab === "sitios" && (
             <div>
               <h3 className="text-lg font-bold mb-5" style={{ color: C.navy }}>{t("mustSeeSites")}</h3>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                {dest.sitios.map((s, i) => (
-                  <div key={i} className="rounded-xl overflow-hidden bg-white" style={{ boxShadow: "0 2px 12px rgba(36,60,143,0.09)" }}>
-                    <div style={{ height: 140, overflow: "hidden" }}><img src={s.foto} alt={s.nombre} className="w-full h-full object-cover" /></div>
-                    <div className="p-4">
-                      <p className="text-sm font-semibold mb-3" style={{ color: C.navy }}>{s.nombre}</p>
-                      <button onClick={() => onOpenMaps(s.mapsQuery)} className="w-full flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs text-white hover:opacity-90 transition-all active:scale-95" style={{ background: C.red, fontWeight: 600 }}>
-                        <Navigation size={12} /> {t("howToGet")}
-                      </button>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
+                {dest.sitios.map((s, i) => {
+                  const siteDescription =
+                    extraDetail?.sitiosInfo[i] ??
+                    `Uno de los atractivos turísticos y patrimoniales más emblemáticos de ${dest.name}, recomendado por su riqueza paisajística, histórica y cultural.`;
+                  return (
+                    <div key={i} className="rounded-xl overflow-hidden bg-white flex flex-col justify-between" style={{ boxShadow: "0 2px 14px rgba(36,60,143,0.10)" }}>
+                      <div>
+                        <div style={{ height: 155, overflow: "hidden" }}>
+                          <img src={s.foto} alt={s.nombre} className="w-full h-full object-cover" />
+                        </div>
+                        <div className="p-4 pb-2">
+                          <p className="text-sm font-semibold mb-1.5" style={{ color: C.navy }}>{s.nombre}</p>
+                          <p className="text-xs leading-relaxed mb-3" style={{ color: "#5a5a72", fontWeight: 300 }}>
+                            {siteDescription}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="px-4 pb-4">
+                        <button onClick={() => onOpenMaps(s.mapsQuery)} className="w-full flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs text-white hover:opacity-90 transition-all active:scale-95" style={{ background: C.red, fontWeight: 600 }}>
+                          <Navigation size={12} /> {t("howToGet")}
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}
