@@ -55,42 +55,36 @@ export const EN_NAV_ITEMS_MAP: NavMapType = {
     title: "Unique Experiences",
     desc: "Experience Colombia in an authentic way.",
     items: [
-      { label: "Hiking & nature" },
-      { label: "Local gastronomy" },
-      { label: "Coffee farm tours" },
-      { label: "Birdwatching" },
-      { label: "Surfing & beaches" },
-      { label: "Indigenous cultural tourism" },
-      { label: "Scuba diving & snorkeling" },
-      { label: "Urban cycling" },
+      { label: "Hiking & nature", destId: 16, defaultTab: "sitios" },
+      { label: "Local gastronomy", destId: 12, defaultTab: "restaurantes" },
+      { label: "Coffee farm tours", destId: 11, defaultTab: "cultura" },
+      { label: "Birdwatching", destId: 6, defaultTab: "sitios" },
+      { label: "Surfing & beaches", destId: 4, defaultTab: "sitios" },
+      { label: "Indigenous cultural tourism", destId: 15, defaultTab: "cultura" },
+      { label: "Scuba diving & snorkeling", destId: 8, defaultTab: "sitios" },
+      { label: "Urban cycling", destId: 2, defaultTab: "cultura" },
     ],
   },
   Cultura: {
     title: "Colombian Culture",
     desc: "Discover Colombia's rich cultural heritage.",
     items: [
-      { label: "Festivals & carnivals" },
-      { label: "Vallenato music" },
-      { label: "Art & museums" },
-      { label: "Traditional gastronomy" },
-      { label: "Handicrafts & weaving" },
-      { label: "Colonial architecture" },
-      { label: "Traditional dances" },
-      { label: "Colombian literature" },
+      { label: "Festivals & carnivals", destId: 19, defaultTab: "eventos" },
+      { label: "Vallenato music", destId: 23, defaultTab: "cultura" },
+      { label: "Art & museums", destId: 2, defaultTab: "sitios" },
+      { label: "Traditional gastronomy", destId: 12, defaultTab: "restaurantes" },
+      { label: "Handicrafts & weaving", destId: 22, defaultTab: "cultura" },
+      { label: "Colonial architecture", destId: 9, defaultTab: "historia" },
+      { label: "Traditional dances", destId: 18, defaultTab: "cultura" },
+      { label: "Colombian literature", destId: 14, defaultTab: "cultura" },
     ],
   },
   Blog: {
     title: "Travel Blog",
-    desc: "Guides, tips, and stories from across Colombia.",
+    desc: "Helpful travel recommendations and practical tips for Colombia.",
     items: [
-      { label: "Travel guides" },
-      { label: "Recommended itineraries" },
-      { label: "Safety tips" },
-      { label: "Budget travel" },
-      { label: "Best times to visit" },
-      { label: "Travel photography" },
-      { label: "Real traveler stories" },
-      { label: "Tourism news" },
+      { label: "Safety tips", blogAction: "safety" },
+      { label: "Best times to visit", blogAction: "seasons" },
     ],
   },
   Contacto: {
@@ -1054,6 +1048,354 @@ export const CONTACT_SECTION_TR: Record<string, ContactPanelTranslation> = {
       {
         q: "사이트 언어는 어떻게 변경하나요?",
         a: "상단 내비게이션 바의 언어 선택기에서 스페인어, 영어, 포르투갈어, 프랑스어, 독일어, 중국어, 일본어, 한국어 등 8개 언어로 전체 페이지를 전환할 수 있습니다.",
+      },
+    ],
+  },
+};
+
+export type BlogSectionTranslation = {
+  safetyTitle: string;
+  safetySubtitle: string;
+  safetyTips: { title: string; detail: string }[];
+  seasonsTitle: string;
+  seasonsSubtitle: string;
+  seasonsTips: { title: string; detail: string }[];
+};
+
+export const BLOG_SECTION_TR: Record<string, BlogSectionTranslation> = {
+  ES: {
+    safetyTitle: "Tips de seguridad para viajar por Colombia",
+    safetySubtitle: "Recomendaciones prácticas para recorrer las ciudades y regiones colombianas con tranquilidad:",
+    safetyTips: [
+      {
+        title: "Transporte seguro y verificado",
+        detail: "Utiliza aplicaciones de transporte autorizadas, taxis solicitados por app o desde tu hotel, y en Medellín o Bogotá aprovecha el Metro, Metrocable y TransMilenio en horarios diurnos.",
+      },
+      {
+        title: "Cuidado de objetos personales («No dar papaya»)",
+        detail: "En centros históricos concurridos como La Candelaria (Bogotá), el Centro Amurallado (Cartagena) o la Plaza Botero (Medellín), lleva tus pertenencias adelante y evita exhibir objetos de alto valor en vía pública.",
+      },
+      {
+        title: "Guías certificados en parques y selvas",
+        detail: "Para visitar Caño Cristales, el Parque Tayrona, el Amazonas (Leticia y Puerto Nariño) o Cabo de la Vela, contrata siempre operadores turísticos registrados y sigue los senderos demarcados.",
+      },
+      {
+        title: "Líneas de emergencia y salud",
+        detail: "La línea nacional de emergencias en toda Colombia es el 123 (Policía Turística y asistencia). En zonas tropicales usa protector solar, repelente e hidratación embotellada.",
+      },
+    ],
+    seasonsTitle: "Mejores épocas para viajar a Colombia",
+    seasonsSubtitle: "Colombia tiene clima tropical todo el año según la altitud, pero cada región brilla en meses específicos:",
+    seasonsTips: [
+      {
+        title: "Temporadas secas ideales (Diciembre–Marzo y Julio–Agosto)",
+        detail: "Son los mejores meses para disfrutar las playas del Caribe (Cartagena, Santa Marta, San Andrés), hacer senderismo en el Valle del Cocora (Salento) y recorrer pueblos coloniales como Villa de Leyva y Barichara.",
+      },
+      {
+        title: "Caño Cristales y avistamiento de ballenas (Julio–Noviembre)",
+        detail: "Entre julio y noviembre florece la Macarenia clavigera tiñendo de 5 colores a Caño Cristales (Meta) y llegan las ballenas jorobadas a las costas del Pacífico en el Chocó (Nuquí y Bahía Solano).",
+      },
+      {
+        title: "Calendario de grandes ferias y carnavales",
+        detail: "Enero: Carnaval de Negros y Blancos (Pasto) y Feria de Manizales · Febrero: Carnaval de Barranquilla · Abril: Festival Vallenato (Valledupar) y Semana Santa (Popayán y Mompox) · Agosto: Feria de las Flores (Medellín) · Diciembre: Feria de Cali.",
+      },
+      {
+        title: "Qué empacar según la región",
+        detail: "Lleva ropa ligera de algodón para la Costa Caribe y los Llanos (28°C–35°C), prendas de media estación para Medellín y el Eje Cafetero (19°C–24°C), y chaqueta abrigada para Bogotá, Boyacá y Pasto (10°C–17°C).",
+      },
+    ],
+  },
+  EN: {
+    safetyTitle: "Safety Tips for Traveling in Colombia",
+    safetySubtitle: "Practical recommendations to explore Colombian cities and natural regions with peace of mind:",
+    safetyTips: [
+      {
+        title: "Use verified transportation",
+        detail: "Book rides through official apps or your hotel rather than hailing street taxis at night, and take advantage of Medellín's Metro/Metrocable and official intercity terminals.",
+      },
+      {
+        title: "Keep valuables discreet ('No dar papaya')",
+        detail: "In busy historic districts like La Candelaria (Bogotá), Cartagena's Old Town, or Plaza Botero (Medellín), keep phones and cameras secure and avoid flashing expensive jewelry.",
+      },
+      {
+        title: "Certified guides for nature & indigenous regions",
+        detail: "When visiting Caño Cristales, Tayrona National Park, the Amazon (Leticia & Puerto Nariño), or Cabo de la Vela, travel with registered local guides and stay on marked trails.",
+      },
+      {
+        title: "Emergency hotline & health tips",
+        detail: "Colombia's nationwide emergency and Tourist Police number is 123. In tropical and high-altitude destinations, stay hydrated and use sunscreen and insect repellent.",
+      },
+    ],
+    seasonsTitle: "Best Times to Visit Colombia",
+    seasonsSubtitle: "Colombia enjoys year-round weather determined by altitude, with special highlights in each season:",
+    seasonsTips: [
+      {
+        title: "Dry seasons (December–March & July–August)",
+        detail: "Ideal months for Caribbean beaches (Cartagena, Santa Marta, San Andrés), hiking in the Coffee Axis (Salento & Cocora Valley), and exploring colonial towns like Villa de Leyva.",
+      },
+      {
+        title: "Caño Cristales & Humpback Whales (July–November)",
+        detail: "From July to November, Caño Cristales blooms in five vibrant colors in La Macarena, while humpback whales migrate to Colombia's Pacific coast in Chocó (Nuquí & Bahía Solano).",
+      },
+      {
+        title: "Iconic festivals calendar",
+        detail: "Jan: Blacks & Whites Carnival (Pasto) · Feb: Barranquilla Carnival · Apr: Vallenato Legend Festival (Valledupar) & Holy Week (Popayán/Mompox) · Aug: Flower Festival (Medellín) · Dec: Cali Fair.",
+      },
+      {
+        title: "Packing by altitude",
+        detail: "Pack breathable clothes for the Caribbean & Orinoquía (28°C–35°C), light layers for Medellín & the Coffee Region (19°C–24°C), and a warm jacket for Bogotá & the Andes (10°C–17°C).",
+      },
+    ],
+  },
+  PT: {
+    safetyTitle: "Dicas de segurança para viajar pela Colômbia",
+    safetySubtitle: "Recomendações práticas para percorrer as cidades e regiões colombianas com tranquilidade:",
+    safetyTips: [
+      {
+        title: "Transporte seguro e verificado",
+        detail: "Utilize aplicativos de transporte ou táxis solicitados pelo hotel e aproveite o Metrô e Metrocable em Medellín durante o dia.",
+      },
+      {
+        title: "Cuidado com pertences pessoais",
+        detail: "Em centros históricos movimentados como La Candelaria (Bogotá) e Cidade Murada (Cartagena), mantenha celular e câmera guardados quando não estiver usando.",
+      },
+      {
+        title: "Guias certificados em parques naturais",
+        detail: "Para visitar Caño Cristales, Parque Tayrona, Amazônia ou Cabo de la Vela, contrate sempre guias locais autorizados.",
+      },
+      {
+        title: "Emergências e saúde",
+        detail: "O número nacional de emergência e Polícia de Turismo na Colômbia é 123. Use protetor solar, repelente e mantenha-se hidratado.",
+      },
+    ],
+    seasonsTitle: "Melhores épocas para viajar à Colômbia",
+    seasonsSubtitle: "O clima na Colômbia varia conforme a altitude o ano todo, com temporadas ideais para cada experiência:",
+    seasonsTips: [
+      {
+        title: "Temporadas secas (Dezembro–Março e Julho–Agosto)",
+        detail: "Os melhores meses para aproveitar as praias do Caribe (Cartagena, Santa Marta, San Andrés) e as trilhas do Eixo Cafeeiro (Salento).",
+      },
+      {
+        title: "Caño Cristales e baleias-jubarte (Julho–Novembro)",
+        detail: "Entre julho e novembro o rio Caño Cristales ganha suas cinco cores e as baleias-jubarte visitam o Pacífico colombiano no Chocó.",
+      },
+      {
+        title: "Grandes festivais culturais",
+        detail: "Jan: Carnaval de Pasto · Fev: Carnaval de Barranquilla · Abr: Festival Vallenato (Valledupar) · Ago: Feira das Flores (Medellín) · Dez: Feira de Cali.",
+      },
+      {
+        title: "O que levar na mala",
+        detail: "Roupas leves para o Caribe (28°C–35°C), roupas amenas para Medellín e Eixo Cafeeiro (19°C–24°C) e casaco para Bogotá e Boyacá (10°C–17°C).",
+      },
+    ],
+  },
+  FR: {
+    safetyTitle: "Conseils de sécurité pour voyager en Colombie",
+    safetySubtitle: "Recommandations pratiques pour découvrir les villes et régions colombiennes en toute sérénité :",
+    safetyTips: [
+      {
+        title: "Transports vérifiés",
+        detail: "Privilégiez les applications de transport ou les taxis réservés par votre hôtel, ainsi que le Métro et le Metrocable à Medellín.",
+      },
+      {
+        title: "Vigilance avec vos effets personnels",
+        detail: "Dans les centres historiques animés (Bogotá, Carthagène, Medellín), gardez vos objets de valeur discrets.",
+      },
+      {
+        title: "Guides certifiés dans les parcs naturels",
+        detail: "Pour Caño Cristales, le parc Tayrona, l'Amazonie ou Cabo de la Vela, faites appel à des guides locaux officiels.",
+      },
+      {
+        title: "Numéro d'urgence et santé",
+        detail: "Le numéro national d'urgence et de la Police Touristique est le 123. Prévoyez crème solaire, répulsif et eau en bouteille.",
+      },
+    ],
+    seasonsTitle: "Meilleures saisons pour partir en Colombie",
+    seasonsSubtitle: "Le climat colombien dépend de l'altitude toute l'année, avec des périodes phares selon les régions :",
+    seasonsTips: [
+      {
+        title: "Saisons sèches (Décembre–Mars et Juillet–Août)",
+        detail: "Périodes idéales pour les plages des Caraïbes (Carthagène, Santa Marta, San Andrés) et la randonnée dans le Triangle du Café (Salento).",
+      },
+      {
+        title: "Caño Cristales et baleines à bosse (Juillet–Novembre)",
+        detail: "De juillet à novembre, Caño Cristales dévoile ses cinq couleurs et les baleines à bosse rejoignent la côte Pacifique du Chocó.",
+      },
+      {
+        title: "Calendrier des grands festivals",
+        detail: "Janv : Carnaval de Pasto · Févr : Carnaval de Barranquilla · Avr : Festival Vallenato (Valledupar) · Août : Fête des Fleurs (Medellín) · Déc : Feria de Cali.",
+      },
+      {
+        title: "Que mettre dans sa valise",
+        detail: "Tenues légères pour les Caraïbes (28°C–35°C), vêtements de mi-saison pour Medellín (19°C–24°C) et veste chaude pour Bogotá (10°C–17°C).",
+      },
+    ],
+  },
+  DE: {
+    safetyTitle: "Sicherheitstipps für Reisen in Kolumbien",
+    safetySubtitle: "Praktische Empfehlungen für eine entspannte und sichere Reise durch Kolumbien:",
+    safetyTips: [
+      {
+        title: "Sichere Verkehrsmittel nutzen",
+        detail: "Nutzen Sie offizielle Taxi-Apps oder vom Hotel bestellte Taxis sowie tagsüber die Metro und Seilbahnen (Metrocable) in Medellín.",
+      },
+      {
+        title: "Wertsachen diskret aufbewahren",
+        detail: "Tragen Sie in belebten Altstädten wie La Candelaria (Bogotá) oder Cartagena Kameras und Smartphones unauffällig bei sich.",
+      },
+      {
+        title: "Zertifizierte Guides in Naturparks",
+        detail: "Besuchen Sie Caño Cristales, den Tayrona-Nationalpark, den Amazonas oder Cabo de la Vela stets mit registrierten lokalen Guides.",
+      },
+      {
+        title: "Notrufnummer & Gesundheit",
+        detail: "Die landesweite Notrufnummer (inkl. Touristenpolizei) lautet 123. Denken Sie in tropischen Regionen an Sonnenschutz und Insektenspray.",
+      },
+    ],
+    seasonsTitle: "Beste Reisezeiten für Kolumbien",
+    seasonsSubtitle: "Das Klima in Kolumbien richtet sich ganzjährig nach der Höhenlage, mit besonderen Highlights je nach Monat:",
+    seasonsTips: [
+      {
+        title: "Trockenzeiten (Dezember–März & Juli–August)",
+        detail: "Perfekt für die Karibikküste (Cartagena, Santa Marta, San Andrés), Wanderungen im Kaffeedreieck (Salento) und Kolonialstädte wie Villa de Leyva.",
+      },
+      {
+        title: "Caño Cristales & Buckelwale (Juli–November)",
+        detail: "Zwischen Juli und November leuchtet der Fluss Caño Cristales in fünf Farben und Buckelwale ziehen an die Pazifikküste von Chocó.",
+      },
+      {
+        title: "Wichtige Feste & Karnevale",
+        detail: "Jan: Karneval in Pasto · Feb: Karneval in Barranquilla · Apr: Vallenato-Festival (Valledupar) · Aug: Blumenfest (Medellín) · Dez: Feria de Cali.",
+      },
+      {
+        title: "Kleidung nach Klimazone",
+        detail: "Leichte Sommerkleidung für die Karibik (28°C–35°C), Frühlingskleidung für Medellín (19°C–24°C) und eine warme Jacke für Bogotá (10°C–17°C).",
+      },
+    ],
+  },
+  ZH: {
+    safetyTitle: "哥伦比亚安全出行贴士",
+    safetySubtitle: "助您安心畅游哥伦比亚各大城市与自然保护区的实用建议：",
+    safetyTips: [
+      {
+        title: "选择正规交通工具",
+        detail: "建议使用正规打车软件或请酒店代叫出租车；在麦德林可放心乘坐城市地铁与空中缆车（Metrocable）。",
+      },
+      {
+        title: "妥善保管随身贵重物品",
+        detail: "在波哥大老城区、卡塔赫纳古城墙或麦德林博特罗广场等热闹景区游览时，请低调保管手机、相机与首饰。",
+      },
+      {
+        title: "国家公园与雨林聘请认证向导",
+        detail: "前往彩虹河（Caño Cristales）、泰罗纳国家公园、亚马逊雨林或维拉角时，请务必跟随当地持证生态向导游览。",
+      },
+      {
+        title: "紧急电话与健康防护",
+        detail: "哥伦比亚全国统一紧急求助与旅游警察热线为 123。热带地区出行请注意防晒、防蚊并饮用瓶装水。",
+      },
+    ],
+    seasonsTitle: "哥伦比亚最佳旅行季节",
+    seasonsSubtitle: "哥伦比亚全年气候取决于海拔高度，不同月份各有独特的自然与文化奇观：",
+    seasonsTips: [
+      {
+        title: "旱季黄金出游期（12月至次年3月、7月至8月）",
+        detail: "最适合前往加勒比海岸（卡塔赫纳、圣玛尔塔、圣安德烈斯岛）享受阳光海滩，或前往萨伦托考科拉山谷徒步。",
+      },
+      {
+        title: "彩虹河与太平洋观鲸季（7月至11月）",
+        detail: "每年7月至11月是梅塔省彩虹河绽放五彩河床的唯一季节，同时成群座头鲸会洄游至乔科省太平洋沿岸。",
+      },
+      {
+        title: "全年重大节庆日历",
+        detail: "1月：帕斯托黑白狂欢节 · 2月：巴兰基亚狂欢节 · 4月：瓦耶杜帕尔手风琴节 · 8月：麦德林鲜花节 · 12月：卡利萨尔萨狂欢节。",
+      },
+      {
+        title: "不同海拔穿搭建议",
+        detail: "加勒比海与平原地区（28°C–35°C）备夏装，麦德林与咖啡区（19°C–24°C）备薄外套，波哥大与安第斯高原（10°C–17°C）需备保暖外套。",
+      },
+    ],
+  },
+  JA: {
+    safetyTitle: "コロンビアを安全に旅するヒント",
+    safetySubtitle: "コロンビアの都市や大自然を安心して楽しむための実用的なアドバイス：",
+    safetyTips: [
+      {
+        title: "信頼できる移動手段を利用",
+        detail: "配車アプリやホテル手配のタクシーを利用し、メデジンでは便利なメトロやメトロカブレ（ロープウェイ）を活用しましょう。",
+      },
+      {
+        title: "貴重品の管理に注意",
+        detail: "ボゴタのラ・カンデラリア地区やカルタヘナ旧市街など人通りの多い場所では、スマートフォンやカメラの取り扱いに注意してください。",
+      },
+      {
+        title: "自然公園では公認ガイドと同行",
+        detail: "キャニョ・クリスタレス（五色の川）、タイ로나国立公園、アマゾン、カボ・デ・ラ・ベラでは必ず現地の公認ガイドを利用しましょう。",
+      },
+      {
+        title: "緊急連絡先と健康管理",
+        detail: "コロンビア全土共通の緊急・観光警察ダイヤルは「123」です。熱帯地域では日焼け止め・虫除け・ミネラルウォーターを携行しましょう。",
+      },
+    ],
+    seasonsTitle: "コロンビア旅行のベストシーズン案内",
+    seasonsSubtitle: "コロンビアの気候は標高によって一年中快適ですが、目的別に最適な時期があります：",
+    seasonsTips: [
+      {
+        title: "乾季のベストシーズン（12月〜3月・7月〜8月）",
+        detail: "カリブ海リゾート（カルタヘナ、サンタ・マルタ、サン・アンドレス島）やコーヒー地帯（サレント・ココラ渓谷）のハイキングに最適です。",
+      },
+      {
+        title: "五色の川＆ザトウクジラ観察（7月〜11月）",
+        detail: "7月〜11月はキャニョ・クリスタレスが5色に輝く唯一の時期であり、太平洋岸（チョコ県）でザトウクジラを観察できる季節です。",
+      },
+      {
+        title: "代表的な祭典カレンダー",
+        detail: "1月：黒と白のカーニバル（パスト） · 2月：バランキージャのカーニバル · 4月：バジェナート音楽祭 · 8月：メデジン花祭り · 12月：カリ・フェリア。",
+      },
+      {
+        title: "地域別の服装アドバイス",
+        detail: "カリブ海沿岸（28〜35℃）は夏服、メデジンやコーヒー地帯（19〜24℃）は春服、ボゴタなど高地（10〜17℃）は暖かいジャケットを用意しましょう。",
+      },
+    ],
+  },
+  KO: {
+    safetyTitle: "콜롬비아 안전 여행 팁",
+    safetySubtitle: "콜롬비아의 도시와 대자연을 안심하고 여행하기 위한 실용적인 권장 사항:",
+    safetyTips: [
+      {
+        title: "검증된 교통수단 이용",
+        detail: "공식 호출 앱이나 호텔에서 불러주는 택시를 이용하고, 메데진에서는 안전하고 편리한 메트로와 메트로카블레를 활용해 보세요.",
+      },
+      {
+        title: "귀중품 보관 주의",
+        detail: "보고타 라 칸델라리아, 카르타헤나 구시가지 등 인파가 많은 명소에서는 스마트폰과 카메라 등 귀중품 노출을 자제하세요.",
+      },
+      {
+        title: "국립공원 및 정글 공인 가이드 동행",
+        detail: "카뇨 크리스탈레스(무지개 강), 타이로나 국립공원, 아마존, 카보 데 라 벨라 방문 시에는 반드시 공인된 현지 가이드와 함께하세요.",
+      },
+      {
+        title: "긴급 전화번호 및 건강 수칙",
+        detail: "콜롬비아 전국 통합 긴급 및 관광경찰 번호는 123입니다. 열대 지역에서는 자외선 차단제, 벌레 퇴치제, 생수를 챙기세요.",
+      },
+    ],
+    seasonsTitle: "콜롬비아 여행하기 가장 좋은 계절",
+    seasonsSubtitle: "콜롬비아는 고도에 따라 연중 쾌적한 기후를 보이며, 시기별로 특별한 볼거리가 펼쳐집니다:",
+    seasonsTips: [
+      {
+        title: "건기 추천 시즌 (12월~3월 & 7월~8월)",
+        detail: "카리브해 해변(카르타헤나, 산타마르타, 산안드레스 섬) 휴양과 커피 삼각지대(살렌토 코코라 계곡) 트레킹에 가장 좋은 시기입니다.",
+      },
+      {
+        title: "무지개 강 카뇨 크리스탈레스 & 혹등고래 시즌 (7월~11월)",
+        detail: "7월~11월은 카뇨 크리스탈레스가 다섯 가지 색으로 물드는 유일한 시기이며, 태평양 연안(초코 주)에서 혹등고래를 만날 수 있습니다.",
+      },
+      {
+        title: "대표 축제 캘린더",
+        detail: "1월: 파스토 흑백 카니발 · 2월: 바랑키야 카니발 · 4월: 바예두파르 바예나토 축제 · 8월: 메데진 꽃 축제 · 12월: 칼리 살사 페리아.",
+      },
+      {
+        title: "지역별 옷차림 가이드",
+        detail: "카리브해 연안(28~35°C)은 시원한 여름옷, 메데진·커피 지대(19~24°C)는 가벼운 겉옷, 보고타·안데스 고원(10~17°C)은 따뜻한 자켓을 준비하세요.",
       },
     ],
   },

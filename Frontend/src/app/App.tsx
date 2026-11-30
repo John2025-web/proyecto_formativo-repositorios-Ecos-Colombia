@@ -10,6 +10,7 @@ import SupportQuickAccess from "@/app/components/auth/SupportQuickAccess";
 import type { UserType } from "@/app/components/auth/types";
 import { C } from "@/app/theme";
 import {
+  BLOG_SECTION_TR,
   CONTACT_SECTION_TR,
   getLocalizedDestinationContent,
   getLocalizedNavItemsMap,
@@ -440,42 +441,36 @@ const NAV_ITEMS_MAP: NavMapType = {
     title: "Experiencias únicas",
     desc: "Vive Colombia de manera auténtica.",
     items: [
-      { label: "Senderismo y naturaleza" },
-      { label: "Gastronomía local" },
-      { label: "Turismo de café" },
-      { label: "Avistamiento de aves" },
-      { label: "Surf y playas" },
-      { label: "Turismo indígena" },
-      { label: "Buceo y snorkel" },
-      { label: "Ciclismo urbano" },
+      { label: "Senderismo y naturaleza", destId: 16, defaultTab: "sitios" },
+      { label: "Gastronomía local", destId: 12, defaultTab: "restaurantes" },
+      { label: "Turismo de café", destId: 11, defaultTab: "cultura" },
+      { label: "Avistamiento de aves", destId: 6, defaultTab: "sitios" },
+      { label: "Surf y playas", destId: 4, defaultTab: "sitios" },
+      { label: "Turismo indígena", destId: 15, defaultTab: "cultura" },
+      { label: "Buceo y snorkel", destId: 8, defaultTab: "sitios" },
+      { label: "Ciclismo urbano", destId: 2, defaultTab: "cultura" },
     ],
   },
   Cultura: {
     title: "Cultura colombiana",
     desc: "Descubre la rica herencia cultural de Colombia.",
     items: [
-      { label: "Festivales y carnavales" },
-      { label: "Música vallenata" },
-      { label: "Arte y museos" },
-      { label: "Gastronomía" },
-      { label: "Artesanías" },
-      { label: "Arquitectura colonial" },
-      { label: "Danzas tradicionales" },
-      { label: "Literatura colombiana" },
+      { label: "Festivales y carnavales", destId: 19, defaultTab: "eventos" },
+      { label: "Música vallenata", destId: 23, defaultTab: "cultura" },
+      { label: "Arte y museos", destId: 2, defaultTab: "sitios" },
+      { label: "Gastronomía", destId: 12, defaultTab: "restaurantes" },
+      { label: "Artesanías", destId: 22, defaultTab: "cultura" },
+      { label: "Arquitectura colonial", destId: 9, defaultTab: "historia" },
+      { label: "Danzas tradicionales", destId: 18, defaultTab: "cultura" },
+      { label: "Literatura colombiana", destId: 14, defaultTab: "cultura" },
     ],
   },
   Blog: {
     title: "Blog de viajes",
-    desc: "Guías, consejos e historias de Colombia.",
+    desc: "Consejos y sugerencias útiles para viajar por Colombia.",
     items: [
-      { label: "Guías de viaje" },
-      { label: "Itinerarios recomendados" },
-      { label: "Tips de seguridad" },
-      { label: "Viaje con presupuesto" },
-      { label: "Mejores épocas para viajar" },
-      { label: "Fotografía de viaje" },
-      { label: "Historias reales" },
-      { label: "Novedades turísticas" },
+      { label: "Tips de seguridad", blogAction: "safety" },
+      { label: "Mejores épocas para viajar", blogAction: "seasons" },
     ],
   },
   Contacto: {
@@ -1447,12 +1442,14 @@ function MainScreen({ user, onLogout, t, lang, setLang }: { user: UserType; onLo
   const [langOpen, setLangOpen] = useState(false);
   const [selectedNavItem, setSelectedNavItem] = useState<string | null>(null);
   const [activeContactAction, setActiveContactAction] = useState<"email" | "whatsapp" | "faq">("email");
+  const [activeBlogAction, setActiveBlogAction] = useState<"safety" | "seasons">("safety");
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
   const [emailCopied, setEmailCopied] = useState(false);
   const navRef = useRef<HTMLDivElement>(null);
   const contactTr = CONTACT_SECTION_TR[lang] ?? CONTACT_SECTION_TR.EN;
+  const blogTr = BLOG_SECTION_TR[lang] ?? BLOG_SECTION_TR.EN;
 
-  const openModal = (dest: typeof destinations[0]) => { setModalDest(dest); setActiveTab("historia"); document.body.style.overflow = "hidden"; };
+  const openModal = (dest: typeof destinations[0], initialTab: TabKey = "historia") => { setModalDest(dest); setActiveTab(initialTab); document.body.style.overflow = "hidden"; };
   const closeModal = () => { setModalDest(null); document.body.style.overflow = ""; };
   const openMaps = (q: string) => window.open(`https://www.google.com/maps/search/?api=1&query=${q}`, "_blank", "noopener,noreferrer");
   const initials = user.name.split(" ").map((w) => w[0]).slice(0, 2).join("").toUpperCase();
@@ -1781,6 +1778,77 @@ function MainScreen({ user, onLogout, t, lang, setLang }: { user: UserType; onLo
                     </div>
                   )}
                 </div>
+              ) : activeNav === "Blog" ? (
+                <div className="col-span-2 flex flex-col gap-4">
+                  <div className="grid grid-cols-2 gap-2">
+                    {navItemsMap[activeNav].items.map((item) => {
+                      const actionKey = item.blogAction ?? "safety";
+                      const isSelected = activeBlogAction === actionKey;
+                      return (
+                        <button
+                          key={item.label}
+                          onClick={() => {
+                            setActiveBlogAction(actionKey);
+                            setSelectedNavItem(item.label);
+                          }}
+                          className="text-left py-2.5 px-3.5 text-sm rounded-xl transition-all duration-150 flex items-center gap-2 hover:bg-gray-50"
+                          style={{
+                            color: isSelected ? C.navy : "#3a3a52",
+                            fontWeight: isSelected ? 600 : 500,
+                            background: isSelected ? "rgba(36,60,143,0.08)" : "transparent",
+                            border: `1px solid ${isSelected ? "rgba(36,60,143,0.18)" : "rgba(36,60,143,0.06)"}`,
+                          }}
+                        >
+                          {actionKey === "safety" ? (
+                            <ShieldCheck size={14} style={{ color: C.red, flexShrink: 0 }} />
+                          ) : (
+                            <Calendar size={14} style={{ color: C.navy, flexShrink: 0 }} />
+                          )}
+                          <span className="truncate">{item.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div
+                    className="rounded-2xl p-4 space-y-3"
+                    style={{
+                      background: "#f8fafc",
+                      border: "1.5px solid rgba(36,60,143,0.14)",
+                    }}
+                  >
+                    <div>
+                      <p className="text-sm font-bold flex items-center gap-2" style={{ color: C.navy }}>
+                        {activeBlogAction === "safety" ? (
+                          <ShieldCheck size={16} style={{ color: C.red }} />
+                        ) : (
+                          <Calendar size={16} style={{ color: C.navy }} />
+                        )}
+                        {activeBlogAction === "safety" ? blogTr.safetyTitle : blogTr.seasonsTitle}
+                      </p>
+                      <p className="text-xs mt-1" style={{ color: "#64748b", fontWeight: 300 }}>
+                        {activeBlogAction === "safety" ? blogTr.safetySubtitle : blogTr.seasonsSubtitle}
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {(activeBlogAction === "safety" ? blogTr.safetyTips : blogTr.seasonsTips).map((tip, idx) => (
+                        <div
+                          key={idx}
+                          className="rounded-xl bg-white p-3 space-y-1"
+                          style={{ border: "1px solid rgba(36,60,143,0.10)" }}
+                        >
+                          <p className="text-xs font-semibold" style={{ color: C.navy }}>
+                            {tip.title}
+                          </p>
+                          <p className="text-xs leading-relaxed" style={{ color: "#5a5a72", fontWeight: 300 }}>
+                            {tip.detail}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
               ) : (
                 <div className="col-span-2 grid grid-cols-2 gap-1">
                   {navItemsMap[activeNav].items.map((item) => (
@@ -1790,7 +1858,9 @@ function MainScreen({ user, onLogout, t, lang, setLang }: { user: UserType; onLo
                         setSelectedNavItem(item.label);
                         if (item.destId) {
                           const dest = localizedDestinations.find(d => d.id === item.destId);
-                          if (dest) openModal(dest);
+                          if (dest) openModal(dest, item.defaultTab ?? "historia");
+                        } else {
+                          document.getElementById("destinos")?.scrollIntoView({ behavior: "smooth" });
                         }
                       }}
                       className="text-left py-2.5 px-3 text-sm rounded-lg transition-all duration-150 flex items-center gap-2 hover:bg-gray-50"
@@ -1869,9 +1939,6 @@ function MainScreen({ user, onLogout, t, lang, setLang }: { user: UserType; onLo
             <p className="text-xs font-semibold uppercase tracking-widest mb-1" style={{ color: C.red }}>{t("sectionLabel")}</p>
             <h2 className="text-3xl font-bold" style={{ color: C.navy, fontWeight: 700 }}>{t("sectionTitle")}</h2>
           </div>
-          <button className="flex items-center gap-2 text-sm px-5 py-2.5 rounded-xl transition-all hover:opacity-80" style={{ color: C.navy, background: "rgba(36,60,143,0.07)", fontWeight: 600 }}>
-            {t("sectionBtn")} <ChevronRight size={15} />
-          </button>
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: 25 }}>
           {localizedDestinations.map((dest) => (
