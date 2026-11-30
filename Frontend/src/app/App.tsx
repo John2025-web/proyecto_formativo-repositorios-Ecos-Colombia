@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import {
   Mail, Lock, Eye, EyeOff, MapPin, ChevronRight,
   X, Navigation, Calendar, Utensils, Landmark, BookOpen,
-  Star, Menu, Globe, LogOut, User, Check, ShieldCheck, UserRound, UserPlus, ArrowLeft, Users, MessageSquare, FilePenLine, Ban, Trash2, RefreshCw, ChevronDown, ChevronUp, Bell,
+  Star, Menu, Globe, LogOut, User, Check, ShieldCheck, UserRound, UserPlus, ArrowLeft, Users, MessageSquare, FilePenLine, Ban, Trash2, RefreshCw, ChevronDown, ChevronUp, Bell, Search, Sparkles,
 } from "lucide-react";
 import { ImageWithFallback } from "@/app/components/figma/ImageWithFallback";
 import LoginScreen from "@/app/components/auth/LoginScreen";
@@ -1151,6 +1151,337 @@ type TabKey = "historia" | "cultura" | "eventos" | "sitios" | "restaurantes";
 type Screen = "checking" | "splash" | "login" | "main";
 type DestinationItem = typeof destinations[0];
 
+// ─── SMART SEARCH & EXPERIENCE MATCHING ENGINE ───────────────────────────────
+interface ExperienceSearchCategory {
+  id: string;
+  label: string;
+  chipLabel: string;
+  icon: string;
+  defaultTab: TabKey;
+  keywords: string[];
+  destIds: number[];
+}
+
+const EXPERIENCE_SEARCH_CATALOG: ExperienceSearchCategory[] = [
+  {
+    id: "carnavales",
+    label: "Festivales y carnavales",
+    chipLabel: "Carnavales y festivales",
+    icon: "🎭",
+    defaultTab: "eventos",
+    keywords: [
+      "carnaval", "carnavales", "festival", "festivales", "feria", "ferias",
+      "fiesta", "fiestas", "comparsa", "comparsas", "desfile", "negros y blancos",
+      "batalla de flores", "feria de las flores", "feria de cali", "feria de manizales",
+      "san pacho", "celebracion", "eventos",
+    ],
+    destIds: [19, 22, 23, 4, 13, 3, 18, 20, 6, 1, 2, 21, 24],
+  },
+  {
+    id: "senderismo",
+    label: "Senderismo y naturaleza",
+    chipLabel: "Senderismo y naturaleza",
+    icon: "🥾",
+    defaultTab: "sitios",
+    keywords: [
+      "senderismo", "naturaleza", "trekking", "caminata", "caminatas", "ecoturismo",
+      "parque natural", "parques", "montana", "selva", "bosque", "cascada", "cascadas",
+      "rio", "laguna", "volcan", "nevado", "canon", "desierto", "aventura natural",
+    ],
+    destIds: [16, 4, 11, 7, 25, 6, 20, 21, 17, 13, 9, 10],
+  },
+  {
+    id: "playas",
+    label: "Surf y playas",
+    chipLabel: "Surf y playas",
+    icon: "🏖️",
+    defaultTab: "sitios",
+    keywords: [
+      "surf", "playa", "playas", "mar", "costa", "isla", "islas",
+      "caribe", "pacifico", "arena", "kitesurf", "olas", "bahia", "sol",
+    ],
+    destIds: [4, 8, 1, 15, 6, 19],
+  },
+  {
+    id: "cafe",
+    label: "Turismo de café",
+    chipLabel: "Turismo de café",
+    icon: "☕",
+    defaultTab: "cultura",
+    keywords: [
+      "cafe", "cafetero", "cafetera", "cafetales", "eje cafetero", "finca cafetera",
+      "turismo de cafe", "barista", "grano", "quindio", "caldas", "risaralda",
+    ],
+    destIds: [11, 20, 24, 13, 3],
+  },
+  {
+    id: "buceo",
+    label: "Buceo y snorkel",
+    chipLabel: "Buceo y snorkel",
+    icon: "🤿",
+    defaultTab: "sitios",
+    keywords: [
+      "buceo", "snorkel", "arrecife", "arrecifes", "coral", "corales",
+      "acuario", "submarino", "marino", "peces", "seaflower", "islas del rosario",
+    ],
+    destIds: [8, 1, 4, 6],
+  },
+  {
+    id: "aves",
+    label: "Avistamiento de aves y fauna",
+    chipLabel: "Avistamiento de aves",
+    icon: "🦜",
+    defaultTab: "sitios",
+    keywords: [
+      "ave", "aves", "avistamiento", "pajaros", "fauna", "biodiversidad",
+      "ballena", "ballenas", "delfin", "delfines", "delfines rosados", "micos",
+      "animales", "zoologico", "ukumari", "condor",
+    ],
+    destIds: [6, 7, 25, 16, 4, 11, 18, 24, 5],
+  },
+  {
+    id: "indigena",
+    label: "Turismo indígena",
+    chipLabel: "Turismo indígena",
+    icon: "🪶",
+    defaultTab: "cultura",
+    keywords: [
+      "indigena", "indigenas", "ancestral", "wayuu", "tikuna", "kogui",
+      "arhuaco", "tayrona", "ciudad perdida", "teyuna", "muisca", "embera",
+      "resguardo", "rancheria", "arqueologia", "precolombino",
+    ],
+    destIds: [15, 7, 25, 4, 13, 6, 9, 2],
+  },
+  {
+    id: "gastronomia",
+    label: "Gastronomía local",
+    chipLabel: "Gastronomía local",
+    icon: "🍽️",
+    defaultTab: "restaurantes",
+    keywords: [
+      "gastronomia", "comida", "restaurante", "restaurantes", "platos", "culinaria",
+      "cocina", "mariscos", "bandeja paisa", "sancocho", "trucha", "rondon",
+      "hormiga culona", "pipian", "carne a la llanera", "ceviche",
+    ],
+    destIds: [12, 2, 1, 3, 18, 11, 21, 8, 19, 5],
+  },
+  {
+    id: "ciclismo",
+    label: "Ciclismo urbano y deportes de aventura",
+    chipLabel: "Ciclismo y aventura",
+    icon: "🚲",
+    defaultTab: "cultura",
+    keywords: [
+      "ciclismo", "ciclovia", "bicicleta", "bici", "deporte", "deportes",
+      "aventura", "parapente", "rafting", "extremo", "triatlon", "escalada",
+    ],
+    destIds: [2, 21, 3, 10, 15, 13],
+  },
+  {
+    id: "musica",
+    label: "Música vallenata y ritmos tradicionales",
+    chipLabel: "Música y danzas",
+    icon: "🪗",
+    defaultTab: "cultura",
+    keywords: [
+      "musica", "vallenato", "acordeon", "salsa", "cumbia", "joropo",
+      "chirimia", "bambuco", "danza", "danzas", "baile", "ritmo", "folclor", "rock", "jazz",
+    ],
+    destIds: [23, 18, 19, 5, 6, 3, 2, 20, 1],
+  },
+  {
+    id: "cultura_arte",
+    label: "Arte, museos y arquitectura colonial",
+    chipLabel: "Arte, museos y colonia",
+    icon: "🏛️",
+    defaultTab: "historia",
+    keywords: [
+      "arte", "museo", "museos", "colonial", "arquitectura", "historia", "patrimonio",
+      "unesco", "botero", "museo del oro", "murallas", "iglesia", "catedral", "santuario",
+      "artesania", "artesanias", "filigrana", "barniz de pasto", "zocalos", "mochila",
+      "literatura", "garcia marquez", "gabo", "macondo", "semana santa",
+    ],
+    destIds: [2, 1, 9, 14, 12, 3, 13, 22, 10, 15],
+  },
+];
+
+function normalizeSearchText(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+function expandSearchTokenVariants(token: string): string[] {
+  const variants = new Set<string>([token]);
+  if (token.length > 4 && token.endsWith("es")) {
+    variants.add(token.slice(0, -2));
+  }
+  if (token.length > 3 && token.endsWith("s")) {
+    variants.add(token.slice(0, -1));
+  }
+  return Array.from(variants);
+}
+
+interface SearchMatchResult {
+  matched: boolean;
+  score: number;
+  badgeText: string;
+  matchedTab: TabKey;
+}
+
+function evaluateDestinationSearch(
+  dest: DestinationItem,
+  baseDest: DestinationItem,
+  rawQuery: string
+): SearchMatchResult {
+  const normalizedQuery = normalizeSearchText(rawQuery);
+  if (!normalizedQuery) {
+    return { matched: true, score: 1, badgeText: "", matchedTab: "historia" };
+  }
+
+  const rawTokens = normalizedQuery.split(/\s+/).filter(Boolean);
+  const tokenGroups = rawTokens.map(expandSearchTokenVariants);
+
+  const matchesAllTokenGroups = (haystack: string): boolean => {
+    const normHaystack = normalizeSearchText(haystack);
+    return tokenGroups.every((group) => group.some((variant) => normHaystack.includes(variant)));
+  };
+
+  const matchesAnyTokenVariant = (haystack: string): boolean => {
+    const normHaystack = normalizeSearchText(haystack);
+    return tokenGroups.some((group) => group.some((variant) => variant.length >= 3 && normHaystack.includes(variant)));
+  };
+
+  // 1. Direct match on Destination Name / Region / Tagline
+  if (matchesAllTokenGroups(`${dest.name} ${baseDest.name}`)) {
+    return {
+      matched: true,
+      score: 100,
+      badgeText: `📍 Destino: ${dest.name}`,
+      matchedTab: "historia",
+    };
+  }
+
+  // 2. Match on Specific Tourist Sites (sitios)
+  for (let i = 0; i < dest.sitios.length; i++) {
+    const locSite = dest.sitios[i]?.nombre ?? "";
+    const baseSite = baseDest.sitios[i]?.nombre ?? "";
+    if (matchesAllTokenGroups(`${locSite} ${baseSite}`)) {
+      return {
+        matched: true,
+        score: 95,
+        badgeText: `🏛️ Sitio: ${locSite}`,
+        matchedTab: "sitios",
+      };
+    }
+  }
+
+  // 3. Match on Specific Events & Carnivals (eventos)
+  for (let i = 0; i < dest.eventos.length; i++) {
+    const locEv = dest.eventos[i];
+    const baseEv = baseDest.eventos[i];
+    if (matchesAllTokenGroups(`${locEv?.nombre ?? ""} ${baseEv?.nombre ?? ""} ${locEv?.fecha ?? ""}`)) {
+      return {
+        matched: true,
+        score: 92,
+        badgeText: `${locEv?.icono ?? "🎭"} Evento: ${locEv?.nombre ?? baseEv?.nombre}`,
+        matchedTab: "eventos",
+      };
+    }
+  }
+
+  // 4. Match on Experience / Cultural Categories (e.g., "carnavales", "senderismo", "buceo", "turismo de café", etc.)
+  for (const category of EXPERIENCE_SEARCH_CATALOG) {
+    const categoryText = `${category.label} ${category.chipLabel} ${category.keywords.join(" ")}`;
+    const queryMatchesCategory =
+      matchesAllTokenGroups(categoryText) ||
+      category.keywords.some((kw) => {
+        const normKw = normalizeSearchText(kw);
+        return (
+          normKw.includes(normalizedQuery) ||
+          normalizedQuery.includes(normKw) ||
+          tokenGroups.some((group) => group.some((v) => v.length >= 3 && normKw === v))
+        );
+      });
+
+    if (queryMatchesCategory && category.destIds.includes(dest.id)) {
+      // If it's an event category (like carnavales), highlight the destination's top matching event if present
+      if (category.defaultTab === "eventos" && dest.eventos.length > 0) {
+        const matchingEvent =
+          dest.eventos.find((ev, idx) =>
+            matchesAnyTokenVariant(`${ev.nombre} ${baseDest.eventos[idx]?.nombre ?? ""}`)
+          ) ?? dest.eventos[0];
+        return {
+          matched: true,
+          score: 88 - category.destIds.indexOf(dest.id) * 0.5,
+          badgeText: `${matchingEvent.icono || category.icon} ${matchingEvent.nombre}`,
+          matchedTab: "eventos",
+        };
+      }
+      if (category.defaultTab === "sitios" && dest.sitios.length > 0) {
+        return {
+          matched: true,
+          score: 86 - category.destIds.indexOf(dest.id) * 0.5,
+          badgeText: `${category.icon} ${category.label} · ${dest.sitios[0].nombre}`,
+          matchedTab: "sitios",
+        };
+      }
+      return {
+        matched: true,
+        score: 85 - category.destIds.indexOf(dest.id) * 0.5,
+        badgeText: `${category.icon} ${category.label}`,
+        matchedTab: category.defaultTab,
+      };
+    }
+  }
+
+  // 5. Match on Restaurants
+  for (let i = 0; i < dest.restaurantes.length; i++) {
+    const locRest = dest.restaurantes[i];
+    const baseRest = baseDest.restaurantes[i];
+    if (matchesAllTokenGroups(`${locRest?.nombre ?? ""} ${locRest?.tipo ?? ""} ${baseRest?.tipo ?? ""}`)) {
+      return {
+        matched: true,
+        score: 80,
+        badgeText: `🍽️ ${locRest?.nombre} (${locRest?.tipo})`,
+        matchedTab: "restaurantes",
+      };
+    }
+  }
+
+  // 6. Match on Region / Tagline / Description / Culture / History
+  if (matchesAllTokenGroups(`${dest.region} ${baseDest.region} ${dest.tagline} ${baseDest.tagline} ${dest.description} ${baseDest.description}`)) {
+    return {
+      matched: true,
+      score: 75,
+      badgeText: `✨ ${dest.region} · ${dest.tagline}`,
+      matchedTab: "historia",
+    };
+  }
+
+  if (matchesAllTokenGroups(`${dest.cultura} ${baseDest.cultura}`)) {
+    return {
+      matched: true,
+      score: 70,
+      badgeText: `🎭 Cultura y tradiciones en ${dest.name}`,
+      matchedTab: "cultura",
+    };
+  }
+
+  if (matchesAllTokenGroups(`${dest.historia} ${baseDest.historia}`)) {
+    return {
+      matched: true,
+      score: 65,
+      badgeText: `📖 Historia de ${dest.name}`,
+      matchedTab: "historia",
+    };
+  }
+
+  return { matched: false, score: 0, badgeText: "", matchedTab: "historia" };
+}
+
 const CUSTOM_DESTINATIONS_STORAGE_KEY = "ecos_admin_destinations_v1";
 
 function loadManagedDestinations(): DestinationItem[] {
@@ -2267,6 +2598,9 @@ function MainScreen({
   const [activeBlogAction, setActiveBlogAction] = useState<"safety" | "seasons">("safety");
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
   const [emailCopied, setEmailCopied] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [activeExperienceChip, setActiveExperienceChip] = useState<string | null>(null);
+  const [navSearchFocused, setNavSearchFocused] = useState(false);
   const navRef = useRef<HTMLDivElement>(null);
   const contactTr = CONTACT_SECTION_TR[lang] ?? CONTACT_SECTION_TR.EN;
   const blogTr = BLOG_SECTION_TR[lang] ?? BLOG_SECTION_TR.EN;
@@ -2337,7 +2671,7 @@ function MainScreen({
 
   useEffect(() => {
     const handler = (e: MouseEvent) => {
-      if (navRef.current && !navRef.current.contains(e.target as Node)) { setActiveNav(null); setLangOpen(false); setUserMenuOpen(false); setNotificationsOpen(false); }
+      if (navRef.current && !navRef.current.contains(e.target as Node)) { setActiveNav(null); setLangOpen(false); setUserMenuOpen(false); setNotificationsOpen(false); setNavSearchFocused(false); }
     };
     document.addEventListener("mousedown", handler);
     return () => document.removeEventListener("mousedown", handler);
@@ -2350,6 +2684,15 @@ function MainScreen({
   const activeModalDest = modalDest ? localizeDestination(managedDestinations.find((d) => d.id === modalDest.id) ?? modalDest, lang, getPlaceAverageRating(modalDest.id)) : null;
   const activeRatingDest = ratingTargetDest ? localizeDestination(managedDestinations.find((d) => d.id === ratingTargetDest.id) ?? ratingTargetDest, lang, getPlaceAverageRating(ratingTargetDest.id)) : null;
   const roleDisplay = user.role === "Administrador" ? t("roleAdmin") : t("roleUser");
+
+  const searchedDestinations = localizedDestinations
+    .map((dest) => {
+      const baseDest = managedDestinations.find((b) => b.id === dest.id) ?? dest;
+      const result = evaluateDestinationSearch(dest, baseDest, searchQuery);
+      return { dest, ...result };
+    })
+    .filter((item) => item.matched)
+    .sort((a, b) => (searchQuery.trim() ? b.score - a.score : 0));
 
   return (
     <div className="min-h-screen" style={{ background: C.bg, fontFamily: "'Poppins', sans-serif" }}>
@@ -2366,14 +2709,159 @@ function MainScreen({
               const section = navSectionKeys[i];
               const isActive = activeNav === section;
               return (
-                <button key={key} onClick={() => { setActiveNav(isActive ? null : section); setLangOpen(false); setUserMenuOpen(false); setNotificationsOpen(false); }}
-                  className="px-4 py-2 rounded-lg text-sm transition-all duration-150 flex items-center gap-1"
+                <button key={key} onClick={() => { setActiveNav(isActive ? null : section); setLangOpen(false); setUserMenuOpen(false); setNotificationsOpen(false); setNavSearchFocused(false); }}
+                  className="px-3.5 py-2 rounded-lg text-sm transition-all duration-150 flex items-center gap-1"
                   style={{ color: isActive ? C.navy : "#5a5a72", background: isActive ? "rgba(36,60,143,0.08)" : "transparent", fontWeight: isActive ? 600 : 500 }}>
                   {t(key)}
                   <ChevronRight size={12} style={{ transform: isActive ? "rotate(90deg)" : "rotate(0deg)", transition: "transform 0.2s", opacity: 0.5 }} />
                 </button>
               );
             })}
+          </div>
+
+          {/* ── NAVBAR SMART SEARCH BAR ── */}
+          <div className="hidden lg:block relative w-72 xl:w-80">
+            <div
+              className="flex items-center gap-2 px-3.5 py-2 rounded-xl transition-all"
+              style={{
+                background: "#f8fafc",
+                border: navSearchFocused ? `1.5px solid ${C.navy}` : "1.5px solid rgba(36,60,143,0.16)",
+                boxShadow: navSearchFocused ? "0 4px 16px rgba(36,60,143,0.10)" : "none",
+              }}
+            >
+              <Search size={15} style={{ color: C.navy, flexShrink: 0 }} />
+              <input
+                type="text"
+                value={searchQuery}
+                onFocus={() => {
+                  setNavSearchFocused(true);
+                  setActiveNav(null);
+                  setLangOpen(false);
+                  setUserMenuOpen(false);
+                  setNotificationsOpen(false);
+                }}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setActiveExperienceChip(null);
+                  setNavSearchFocused(true);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    setNavSearchFocused(false);
+                    document.getElementById("destinos")?.scrollIntoView({ behavior: "smooth" });
+                  }
+                }}
+                placeholder="Buscar sitios, carnavales, experiencias..."
+                className="w-full bg-transparent text-xs outline-none"
+                style={{ color: C.navy }}
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery("");
+                    setActiveExperienceChip(null);
+                  }}
+                  className="p-0.5 rounded-full hover:bg-gray-200 transition-colors cursor-pointer"
+                  style={{ color: "#64748b" }}
+                  title="Limpiar búsqueda"
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+
+            {navSearchFocused && (
+              <div
+                className="absolute left-0 right-0 top-full mt-2 rounded-2xl overflow-hidden bg-white"
+                style={{
+                  boxShadow: "0 14px 40px rgba(36,60,143,0.22)",
+                  border: "1px solid rgba(36,60,143,0.12)",
+                  zIndex: 70,
+                  minWidth: "340px",
+                }}
+              >
+                {!searchQuery.trim() ? (
+                  <div className="p-3.5 space-y-2.5">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: "#8b94ab" }}>
+                      Búsquedas sugeridas (sitios, eventos y experiencias)
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {EXPERIENCE_SEARCH_CATALOG.slice(0, 8).map((cat) => (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          onClick={() => {
+                            setSearchQuery(cat.chipLabel);
+                            setActiveExperienceChip(cat.id);
+                            setNavSearchFocused(false);
+                            document.getElementById("destinos")?.scrollIntoView({ behavior: "smooth" });
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all hover:opacity-90 cursor-pointer flex items-center gap-1"
+                          style={{ background: "rgba(36,60,143,0.07)", color: C.navy }}
+                        >
+                          <span>{cat.icon}</span>
+                          <span>{cat.chipLabel}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : searchedDestinations.length === 0 ? (
+                  <div className="p-4 text-center text-xs" style={{ color: "#64748b" }}>
+                    No se encontraron sitios ni experiencias para <strong>«{searchQuery}»</strong>.
+                  </div>
+                ) : (
+                  <div className="max-h-80 overflow-y-auto divide-y" style={{ borderColor: "#eef0f6" }}>
+                    {searchedDestinations.slice(0, 6).map(({ dest, badgeText, matchedTab }) => (
+                      <button
+                        key={dest.id}
+                        type="button"
+                        onClick={() => {
+                          setNavSearchFocused(false);
+                          openModal(dest, matchedTab);
+                        }}
+                        className="w-full px-3.5 py-2.5 text-left hover:bg-gray-50 transition-colors flex items-center gap-3 cursor-pointer"
+                      >
+                        <img
+                          src={dest.image}
+                          alt={dest.name}
+                          className="w-11 h-11 rounded-xl object-cover shrink-0"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-xs font-bold truncate" style={{ color: C.navy }}>
+                              {dest.name}
+                            </p>
+                            <span className="text-[10px] font-medium shrink-0" style={{ color: "#8b94ab" }}>
+                              {dest.region}
+                            </span>
+                          </div>
+                          {badgeText && (
+                            <p
+                              className="text-[11px] font-medium truncate mt-0.5"
+                              style={{ color: C.red }}
+                            >
+                              {badgeText}
+                            </p>
+                          )}
+                        </div>
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNavSearchFocused(false);
+                        document.getElementById("destinos")?.scrollIntoView({ behavior: "smooth" });
+                      }}
+                      className="w-full px-4 py-2.5 text-xs font-semibold text-center transition-colors hover:bg-gray-50 cursor-pointer"
+                      style={{ color: C.navy, background: "#f8fafc" }}
+                    >
+                      Ver los {searchedDestinations.length} lugares encontrados ↓
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="hidden md:flex items-center gap-3.5">
@@ -2740,6 +3228,41 @@ function MainScreen({
         {menuOpen && (
           <div className="border-t md:hidden" style={{ borderColor: "rgba(36,60,143,0.08)" }}>
             <div className="py-4 px-8 flex flex-col gap-2">
+              <div
+                className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl mb-2"
+                style={{ background: "#f8fafc", border: "1.5px solid rgba(36,60,143,0.16)" }}
+              >
+                <Search size={15} style={{ color: C.navy, flexShrink: 0 }} />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setActiveExperienceChip(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      setMenuOpen(false);
+                      document.getElementById("destinos")?.scrollIntoView({ behavior: "smooth" });
+                    }
+                  }}
+                  placeholder="Buscar sitios, carnavales, experiencias..."
+                  className="w-full bg-transparent text-xs outline-none"
+                  style={{ color: C.navy }}
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery("");
+                      setActiveExperienceChip(null);
+                    }}
+                    style={{ color: "#64748b" }}
+                  >
+                    <X size={13} />
+                  </button>
+                )}
+              </div>
               {navKeys.map((key, i) => (
                 <button key={key} onClick={() => { setMenuOpen(false); setActiveNav(navSectionKeys[i]); }} className="py-2.5 text-sm font-medium border-b text-left" style={{ color: C.navy, borderColor: "rgba(36,60,143,0.08)" }}>{t(key)}</button>
               ))}
@@ -2795,24 +3318,163 @@ function MainScreen({
 
       {/* ── DESTINATIONS ── */}
       <section id="destinos" className="max-w-7xl mx-auto px-6 pb-16" style={{ paddingTop: 80 }}>
-        <div className="flex flex-col md:flex-row items-start md:items-center justify-between mb-10 gap-4">
+        <div className="flex flex-col md:flex-row items-start md:items-end justify-between mb-6 gap-4">
           <div>
             <p className="text-xs font-semibold uppercase tracking-widest mb-1" style={{ color: C.red }}>{t("sectionLabel")}</p>
             <h2 className="text-3xl font-bold" style={{ color: C.navy, fontWeight: 700 }}>{t("sectionTitle")}</h2>
           </div>
+          {searchQuery.trim() && (
+            <div className="flex items-center gap-3">
+              <span className="text-xs font-semibold px-3 py-1.5 rounded-full" style={{ background: "rgba(36,60,143,0.08)", color: C.navy }}>
+                {searchedDestinations.length} {searchedDestinations.length === 1 ? "sitio encontrado" : "sitios encontrados"} para «{searchQuery}»
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery("");
+                  setActiveExperienceChip(null);
+                }}
+                className="text-xs font-semibold px-3 py-1.5 rounded-full transition-all hover:opacity-90 cursor-pointer"
+                style={{ background: "rgba(238,66,102,0.12)", color: C.red }}
+              >
+                Ver todos ({localizedDestinations.length})
+              </button>
+            </div>
+          )}
         </div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: 25 }}>
-          {localizedDestinations.map((dest) => (
-            <DestCard
-              key={dest.id}
-              dest={dest}
-              onClick={() => openModal(dest)}
-              onRateClick={() => setRatingTargetDest(dest)}
-              cardBtn={t("cardBtn")}
-              rateTooltip={t("clickToRateTooltip")}
-            />
-          ))}
+
+        {/* ── SEARCH & EXPERIENCE EXPLORER BAR ── */}
+        <div
+          className="bg-white rounded-2xl p-5 mb-8 space-y-4"
+          style={{
+            boxShadow: "0 8px 30px rgba(36,60,143,0.08)",
+            border: "1px solid rgba(36,60,143,0.10)",
+          }}
+        >
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+            <div
+              className="flex-1 flex items-center gap-3 px-4 py-3 rounded-xl"
+              style={{
+                background: "#f8fafc",
+                border: "1.5px solid rgba(36,60,143,0.18)",
+              }}
+            >
+              <Search size={18} style={{ color: C.navy, flexShrink: 0 }} />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setActiveExperienceChip(null);
+                }}
+                placeholder="Escribe un sitio (ej. Cartagena, Monserrate, Tayrona), un evento (ej. carnavales, feria) o una experiencia (ej. buceo, café, senderismo)..."
+                className="w-full bg-transparent text-sm outline-none"
+                style={{ color: C.navy }}
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery("");
+                    setActiveExperienceChip(null);
+                  }}
+                  className="p-1 rounded-lg hover:bg-gray-200 transition-colors cursor-pointer"
+                  style={{ color: "#64748b" }}
+                  title="Limpiar búsqueda"
+                >
+                  <X size={16} />
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-xs font-semibold flex items-center gap-1 mr-1" style={{ color: "#64748b" }}>
+              <Sparkles size={13} style={{ color: C.red }} /> Explorar por evento o experiencia:
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery("");
+                setActiveExperienceChip(null);
+              }}
+              className="px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer"
+              style={{
+                background: !searchQuery.trim() ? C.navy : "#f1f5f9",
+                color: !searchQuery.trim() ? C.white : "#475569",
+              }}
+            >
+              Todos ({localizedDestinations.length})
+            </button>
+            {EXPERIENCE_SEARCH_CATALOG.map((cat) => {
+              const isSelected =
+                activeExperienceChip === cat.id ||
+                normalizeSearchText(searchQuery) === normalizeSearchText(cat.chipLabel);
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => {
+                    if (isSelected) {
+                      setSearchQuery("");
+                      setActiveExperienceChip(null);
+                    } else {
+                      setSearchQuery(cat.chipLabel);
+                      setActiveExperienceChip(cat.id);
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5"
+                  style={{
+                    background: isSelected ? C.red : "rgba(36,60,143,0.06)",
+                    color: isSelected ? C.white : C.navy,
+                  }}
+                >
+                  <span>{cat.icon}</span>
+                  <span>{cat.chipLabel}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
+
+        {searchedDestinations.length === 0 ? (
+          <div
+            className="bg-white rounded-2xl p-10 text-center space-y-3"
+            style={{ boxShadow: "0 4px 20px rgba(36,60,143,0.06)" }}
+          >
+            <p className="text-lg font-bold" style={{ color: C.navy }}>
+              No encontramos destinos que coincidan con «{searchQuery}»
+            </p>
+            <p className="text-sm max-w-lg mx-auto" style={{ color: "#64748b" }}>
+              Intenta buscar por el nombre de un destino (ej. Barranquilla, Pasto, Salento), un sitio turístico (ej. Las Lajas, Tayrona) o una experiencia (ej. carnavales, senderismo, café, buceo, playas).
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery("");
+                setActiveExperienceChip(null);
+              }}
+              className="px-5 py-2.5 rounded-xl text-xs font-semibold text-white cursor-pointer"
+              style={{ background: C.navy }}
+            >
+              Mostrar todos los destinos
+            </button>
+          </div>
+        ) : (
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: 25 }}>
+            {searchedDestinations.map(({ dest, badgeText, matchedTab }) => (
+              <DestCard
+                key={dest.id}
+                dest={dest}
+                matchBadge={searchQuery.trim() ? badgeText : undefined}
+                onClick={() => openModal(dest, searchQuery.trim() ? matchedTab : "historia")}
+                onRateClick={() => setRatingTargetDest(dest)}
+                cardBtn={t("cardBtn")}
+                rateTooltip={t("clickToRateTooltip")}
+              />
+            ))}
+          </div>
+        )}
       </section>
 
       {/* ── FLOATING DESTINATIONS LIST ── */}
@@ -2849,12 +3511,14 @@ function MainScreen({
 // ─── DESTINATION CARD ─────────────────────────────────────────────────────────
 function DestCard({
   dest,
+  matchBadge,
   onClick,
   onRateClick,
   cardBtn,
   rateTooltip,
 }: {
   dest: typeof destinations[0];
+  matchBadge?: string;
   onClick: () => void;
   onRateClick: () => void;
   cardBtn: string;
@@ -2880,6 +3544,14 @@ function DestCard({
         </button>
       </div>
       <div className="p-6">
+        {matchBadge && (
+          <div
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold mb-2.5 max-w-full truncate"
+            style={{ background: "rgba(238,66,102,0.10)", color: C.red }}
+          >
+            <span className="truncate">{matchBadge}</span>
+          </div>
+        )}
         <h3 className="text-xl font-bold mb-1" style={{ color: C.navy, fontWeight: 700 }}>{dest.name}</h3>
         <p className="text-xs font-semibold mb-3" style={{ color: C.red }}>{dest.tagline}</p>
         <p className="text-sm leading-relaxed mb-5" style={{ color: "#5a5a72", fontWeight: 300 }}>{dest.description}</p>
