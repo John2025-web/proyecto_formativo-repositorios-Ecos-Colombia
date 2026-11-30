@@ -187,12 +187,14 @@ export type AdminUser = {
 
 export type AdminReview = {
     idRecena: number;
-    idUsuario: number;
+    idUsuario?: number;
     idLugar: number;
     comentario: string;
     calificacion: number;
     fecha?: string;
     visible: boolean;
+    nombreUsuario?: string;
+    nombreLugar?: string;
 };
 
 export type AdminAccount = {
@@ -264,8 +266,40 @@ export async function getAdminUsers(token: string): Promise<AdminUser[]> {
     return authorizedRequest("/api/User/obtenerUsuario", token);
 }
 
-export async function getAdminReviews(token: string): Promise<AdminReview[]> {
+export async function getAdminReviews(token = ""): Promise<AdminReview[]> {
     return authorizedRequest("/api/Recena", token);
+}
+
+export async function createPlaceReview(
+    token: string,
+    data: {
+        idLugar: number;
+        nombreLugar: string;
+        nombreUsuario: string;
+        calificacion: number;
+        comentario: string;
+    }
+): Promise<AdminReview> {
+    const response = await fetch(`${API_URL}/api/Recena`, {
+        method: "POST",
+        credentials: "include",
+        headers: {
+            "Content-Type": "application/json",
+            ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({
+            idLugar: data.idLugar,
+            NombreLugar: data.nombreLugar,
+            NombreUsuario: data.nombreUsuario,
+            Calificacion: data.calificacion,
+            Comentario: data.comentario
+        })
+    });
+    const result = await response.json().catch(() => null);
+    if (!response.ok) {
+        throw new Error(result?.mensaje || `No fue posible guardar la reseña: ${response.status}`);
+    }
+    return result;
 }
 
 export async function setUserStatus(token: string, id: number, activo: boolean, motivo?: string) {

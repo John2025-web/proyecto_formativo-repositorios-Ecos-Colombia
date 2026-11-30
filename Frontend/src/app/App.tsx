@@ -19,7 +19,7 @@ import {
 import { getDestinationExtraDetail } from "@/app/destinationExtraDetails";
 import type { NavMapType } from "@/app/i18nEuropean";
 import colombiaLogo from "@/imports/image-removebg-preview.png";
-import { logout, getSession, getAdminUsers, getAdminReviews, getAdministrators, createAdministrator, deleteAdministrator, assignUserAsAdministrator, setUserStatus, censorReview, deleteReview, type AdminUser, type AdminReview, type AdminAccount } from "@/services/api";
+import { logout, getSession, getAdminUsers, getAdminReviews, createPlaceReview, getAdministrators, createAdministrator, deleteAdministrator, assignUserAsAdministrator, setUserStatus, censorReview, deleteReview, type AdminUser, type AdminReview, type AdminAccount } from "@/services/api";
 
 // ─── TRANSLATIONS ─────────────────────────────────────────────────────────────
 const TR: Record<string, Record<string, string>> = {
@@ -1306,10 +1306,7 @@ function AdminScreen({
   setManagedDestinations: React.Dispatch<React.SetStateAction<DestinationItem[]>>;
 }) {
   const [users, setUsers] = useState<AdminUser[]>([]);
-  const [reviews, setReviews] = useState<AdminReview[]>([
-    { idRecena: 1, idUsuario: 1, idLugar: 12, comentario: "Un lugar hermoso, la atención fue excelente.", calificacion: 5, visible: true },
-    { idRecena: 2, idUsuario: 2, idLugar: 8, comentario: "La experiencia fue buena, pero el servicio puede mejorar.", calificacion: 4, visible: true },
-  ]);
+  const [reviews, setReviews] = useState<AdminReview[]>([]);
   const [section, setSection] = useState<"overview" | "users" | "reviews" | "content" | "administrators">("overview");
   const [reasonFor, setReasonFor] = useState<number | null>(null);
   const [reason, setReason] = useState("");
@@ -1325,6 +1322,13 @@ function AdminScreen({
       })
       .catch((requestError) => {
         if (active) setNotice(requestError instanceof Error ? requestError.message : "No fue posible cargar los usuarios.");
+      });
+    getAdminReviews(user.token)
+      .then((data) => {
+        if (active) setReviews(data);
+      })
+      .catch(() => {
+        // Si la carga inicial de reseñas falla, se mantiene vacía sin bloquear el panel
       });
     return () => { active = false; };
   }, [user.token]);
@@ -1353,15 +1357,25 @@ function AdminScreen({
   const censor = async (review: AdminReview) => {
     const list = words.split(",").map((word) => word.trim()).filter(Boolean);
     if (!list.length) return;
-    const pattern = new RegExp(`\\b(${list.map((word) => word.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")).join("|")})\\b`, "gi");
-    setReviews((current) => current.map((item) => item.idRecena === review.idRecena ? { ...item, comentario: item.comentario.replace(pattern, "***") } : item));
-    setWordsFor(null); setWords(""); setNotice("Palabras censuradas en la vista previa.");
+    try {
+      const updated = await censorReview(user.token, review.idRecena, list);
+      setReviews((current) => current.map((item) => item.idRecena === review.idRecena ? { ...item, comentario: updated.comentario } : item));
+    } catch {
+      const pattern = new RegExp(`\\b(${list.map((word) => word.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")).join("|")})\\b`, "gi");
+      setReviews((current) => current.map((item) => item.idRecena === review.idRecena ? { ...item, comentario: item.comentario.replace(pattern, "***") } : item));
+    }
+    setWordsFor(null); setWords(""); setNotice("Palabras censuradas en la reseña.");
   };
 
   const removeReview = async (review: AdminReview) => {
     if (!window.confirm("¿Eliminar esta reseña definitivamente?")) return;
+    try {
+      await deleteReview(user.token, review);
+    } catch {
+      // Continuar actualizando estado local
+    }
     setReviews((current) => current.filter((item) => item.idRecena !== review.idRecena));
-    setNotice("Reseña eliminada de la vista previa.");
+    setNotice("Reseña eliminada correctamente.");
   };
 
   const activeUsers = users.filter((item) => item.activo).length;
@@ -1389,7 +1403,7 @@ function AdminScreen({
         {notice && <div className="mb-5 px-4 py-3 rounded-xl text-sm" style={{ color: "#1b806d", background: "#e7f7f2" }}>{notice}</div>}
         <>
           {(section === "overview" || section === "users") && <section><div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6"><StatCard icon={<Users size={20} />} label="Usuarios registrados" value={users.length} color={C.navy} /><StatCard icon={<UserRound size={20} />} label="Usuarios activos" value={activeUsers} color="#1b9c85" /><StatCard icon={<Ban size={20} />} label="Deshabilitados" value={disabledUsers} color={C.red} /></div>{section === "users" && <UsersTable users={users} reasonFor={reasonFor} reason={reason} setReason={setReason} setReasonFor={setReasonFor} toggleUser={toggleUser} disableUser={disableUser} />}</section>}
-          {(section === "overview" || section === "reviews") && <section className={section === "overview" ? "mt-8" : ""}><div className="flex items-center justify-between mb-4"><div><h2 className="text-xl font-bold" style={{ color: C.navy }}>Reseñas</h2><p className="text-sm" style={{ color: "#8b94ab" }}>Revisa, censura o elimina contenido inapropiado.</p></div><span className="px-3 py-1.5 rounded-lg text-xs font-semibold" style={{ color: C.navy, background: "rgba(36,60,143,0.08)" }}>{reviews.length} total</span></div><ReviewsTable reviews={reviews} wordsFor={wordsFor} words={words} setWords={setWords} setWordsFor={setWordsFor} censor={censor} removeReview={removeReview} /></section>}
+          {(section === "overview" || section === "reviews") && <section className={section === "overview" ? "mt-8" : ""}><div className="flex items-center justify-between mb-4"><div><h2 className="text-xl font-bold" style={{ color: C.navy }}>Reseñas</h2><p className="text-sm" style={{ color: "#8b94ab" }}>Revisa, censura o elimina contenido inapropiado.</p></div><span className="px-3 py-1.5 rounded-lg text-xs font-semibold" style={{ color: C.navy, background: "rgba(36,60,143,0.08)" }}>{reviews.length} total</span></div><ReviewsTable reviews={reviews} users={users} destinationsList={managedDestinations} wordsFor={wordsFor} words={words} setWords={setWords} setWordsFor={setWordsFor} censor={censor} removeReview={removeReview} /></section>}
           {section === "content" && (
             <ContentManager
               destinationsList={managedDestinations}
@@ -1664,7 +1678,87 @@ function StatCard({ icon, label, value, color }: { icon: React.ReactNode; label:
 
 function UsersTable({ users, reasonFor, reason, setReason, setReasonFor, toggleUser, disableUser }: { users: AdminUser[]; reasonFor: number | null; reason: string; setReason: (value: string) => void; setReasonFor: (value: number | null) => void; toggleUser: (user: AdminUser) => void; disableUser: () => void }) { return <div className="bg-white rounded-2xl overflow-hidden" style={{ boxShadow: "0 4px 18px rgba(36,60,143,0.06)" }}><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead style={{ background: "#f8f9fc", color: "#8b94ab" }}><tr><th className="px-5 py-3 font-semibold">Usuario</th><th className="px-5 py-3 font-semibold">Correo</th><th className="px-5 py-3 font-semibold">Estado</th><th className="px-5 py-3 font-semibold">Acción</th></tr></thead><tbody>{users.map((item) => <tr key={item.idUsuario} className="border-t" style={{ borderColor: "#eef0f6" }}><td className="px-5 py-4 font-semibold" style={{ color: C.navy }}>{item.nombre}</td><td className="px-5 py-4" style={{ color: "#68738b" }}>{item.correo}</td><td className="px-5 py-4"><span className="px-2 py-1 rounded-md text-xs font-semibold" style={{ color: item.activo ? "#1b806d" : C.red, background: item.activo ? "#e7f7f2" : "#fff0f3" }}>{item.activo ? "Activo" : "Deshabilitado"}</span>{!item.activo && <p className="text-xs mt-1" style={{ color: "#9aa2b4" }}>{item.motivoDeshabilitacion}</p>}</td><td className="px-5 py-4"><button onClick={() => toggleUser(item)} className="text-xs font-semibold" style={{ color: item.activo ? C.red : "#1b806d" }}>{item.activo ? "Deshabilitar" : "Habilitar"}</button>{reasonFor === item.idUsuario && <div className="mt-2 flex gap-2 min-w-[260px]"><input value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Motivo obligatorio" className="px-2 py-1.5 rounded-md text-xs outline-none" style={{ border: "1px solid #dfe3ec" }} /><button onClick={disableUser} className="px-2 py-1 rounded-md text-xs text-white" style={{ background: C.red }}>Guardar</button><button onClick={() => setReasonFor(null)} className="text-xs" style={{ color: "#8b94ab" }}>Cancelar</button></div>}</td></tr>)}</tbody></table></div></div>; }
 
-function ReviewsTable({ reviews, wordsFor, words, setWords, setWordsFor, censor, removeReview }: { reviews: AdminReview[]; wordsFor: number | null; words: string; setWords: (value: string) => void; setWordsFor: (value: number | null) => void; censor: (review: AdminReview) => void; removeReview: (review: AdminReview) => void }) { return <div className="space-y-3">{reviews.map((review) => <article key={review.idRecena} className="bg-white rounded-2xl p-5" style={{ boxShadow: "0 4px 18px rgba(36,60,143,0.06)" }}><div className="flex justify-between gap-4"><div><div className="flex items-center gap-2"><span className="text-sm font-bold" style={{ color: C.yellow }}>{"★".repeat(review.calificacion)}</span><span className="text-xs" style={{ color: "#9aa2b4" }}>Lugar #{review.idLugar} · Usuario #{review.idUsuario}</span></div><p className="text-sm mt-3" style={{ color: "#4b5872" }}>{review.comentario || "Sin comentario"}</p></div><button onClick={() => removeReview(review)} title="Eliminar reseña" className="shrink-0 p-2 rounded-lg" style={{ color: C.red, background: "#fff0f3" }}><Trash2 size={15} /></button></div><div className="flex items-center gap-3 mt-4"><button onClick={() => setWordsFor(wordsFor === review.idRecena ? null : review.idRecena)} className="flex items-center gap-1.5 text-xs font-semibold" style={{ color: C.navy }}><Ban size={14} /> Censurar palabras</button>{wordsFor === review.idRecena && <div className="flex gap-2 flex-1"><input value={words} onChange={(event) => setWords(event.target.value)} placeholder="palabra1, palabra2" className="flex-1 px-3 py-1.5 rounded-md text-xs outline-none" style={{ border: "1px solid #dfe3ec" }} /><button onClick={() => censor(review)} className="px-3 py-1.5 rounded-md text-xs text-white" style={{ background: C.navy }}>Aplicar</button></div>}</div></article>)}</div>; }
+function ReviewsTable({
+  reviews,
+  users,
+  destinationsList,
+  wordsFor,
+  words,
+  setWords,
+  setWordsFor,
+  censor,
+  removeReview,
+}: {
+  reviews: AdminReview[];
+  users: AdminUser[];
+  destinationsList: DestinationItem[];
+  wordsFor: number | null;
+  words: string;
+  setWords: (value: string) => void;
+  setWordsFor: (value: number | null) => void;
+  censor: (review: AdminReview) => void;
+  removeReview: (review: AdminReview) => void;
+}) {
+  if (reviews.length === 0) {
+    return (
+      <div className="bg-white rounded-2xl p-6 text-center text-sm" style={{ color: "#8b94ab", boxShadow: "0 4px 18px rgba(36,60,143,0.06)" }}>
+        Aún no hay reseñas registradas por los usuarios.
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-3">
+      {reviews.map((review) => {
+        const placeName =
+          review.nombreLugar?.trim() ||
+          destinationsList.find((d) => d.id === review.idLugar)?.name ||
+          `Lugar #${review.idLugar}`;
+        const userName =
+          review.nombreUsuario?.trim() ||
+          users.find((u) => u.idUsuario === review.idUsuario)?.nombre ||
+          "Usuario";
+
+        return (
+          <article key={review.idRecena} className="bg-white rounded-2xl p-5" style={{ boxShadow: "0 4px 18px rgba(36,60,143,0.06)" }}>
+            <div className="flex justify-between gap-4">
+              <div>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <span className="text-sm font-bold" style={{ color: C.yellow }}>
+                    {"★".repeat(Math.max(1, Math.min(5, review.calificacion)))}
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-md text-xs font-semibold" style={{ background: "rgba(36,60,143,0.08)", color: C.navy }}>
+                    {placeName}
+                  </span>
+                  <span className="text-xs font-semibold" style={{ color: "#5a647d" }}>
+                    · {userName}
+                  </span>
+                </div>
+                <p className="text-sm mt-3" style={{ color: "#4b5872" }}>{review.comentario || "Sin comentario"}</p>
+              </div>
+              <button onClick={() => removeReview(review)} title="Eliminar reseña" className="shrink-0 p-2 rounded-lg cursor-pointer" style={{ color: C.red, background: "#fff0f3" }}>
+                <Trash2 size={15} />
+              </button>
+            </div>
+            <div className="flex items-center gap-3 mt-4">
+              <button onClick={() => setWordsFor(wordsFor === review.idRecena ? null : review.idRecena)} className="flex items-center gap-1.5 text-xs font-semibold cursor-pointer" style={{ color: C.navy }}>
+                <Ban size={14} /> Censurar palabras
+              </button>
+              {wordsFor === review.idRecena && (
+                <div className="flex gap-2 flex-1">
+                  <input value={words} onChange={(event) => setWords(event.target.value)} placeholder="palabra1, palabra2" className="flex-1 px-3 py-1.5 rounded-md text-xs outline-none" style={{ border: "1px solid #dfe3ec" }} />
+                  <button onClick={() => censor(review)} className="px-3 py-1.5 rounded-md text-xs text-white cursor-pointer" style={{ background: C.navy }}>
+                    Aplicar
+                  </button>
+                </div>
+              )}
+            </div>
+          </article>
+        );
+      })}
+    </div>
+  );
+}
 
 function saveManagedDestinationsState(list: DestinationItem[]) {
   if (typeof window === "undefined") return;
@@ -2182,6 +2276,33 @@ function MainScreen({
   const openMaps = (q: string) => window.open(`https://www.google.com/maps/search/?api=1&query=${q}`, "_blank", "noopener,noreferrer");
   const initials = user.name.split(" ").map((w) => w[0]).slice(0, 2).join("").toUpperCase();
 
+  useEffect(() => {
+    let active = true;
+    getAdminReviews(user.token)
+      .then((backendReviews) => {
+        if (!active) return;
+        const grouped: Record<number, PlaceReviewItem[]> = {};
+        for (const item of backendReviews) {
+          if (item.visible === false) continue;
+          const destId = item.idLugar;
+          if (!grouped[destId]) grouped[destId] = [];
+          grouped[destId].push({
+            id: `${item.idRecena}`,
+            author: item.nombreUsuario?.trim() || "Usuario",
+            stars: item.calificacion,
+            comment: item.comentario || "",
+          });
+        }
+        setPlaceReviews(grouped);
+      })
+      .catch(() => {
+        // Ignorar si la carga inicial de reseñas falla
+      });
+    return () => {
+      active = false;
+    };
+  }, [user.token]);
+
   const getPlaceAverageRating = (destId: number): number => {
     const list = placeReviews[destId];
     if (!list || list.length === 0) return 0;
@@ -2190,16 +2311,28 @@ function MainScreen({
   };
 
   const handleAddPlaceReview = (destId: number, stars: number, comment: string) => {
+    const cleanComment = comment.trim();
+    const destName = managedDestinations.find((d) => d.id === destId)?.name || `Lugar #${destId}`;
     const newEntry: PlaceReviewItem = {
       id: `${Date.now()}`,
       author: user.name,
       stars,
-      comment: comment.trim(),
+      comment: cleanComment,
     };
     setPlaceReviews((prev) => ({
       ...prev,
       [destId]: [newEntry, ...(prev[destId] ?? [])],
     }));
+
+    void createPlaceReview(user.token, {
+      idLugar: destId,
+      nombreLugar: destName,
+      nombreUsuario: user.name,
+      calificacion: stars,
+      comentario: cleanComment,
+    }).catch(() => {
+      // Ya se actualizó en la vista local del usuario
+    });
   };
 
   useEffect(() => {

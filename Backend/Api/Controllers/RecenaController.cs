@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using ApiPrueba.DBcontext;
 using Microsoft.EntityFrameworkCore;
+using System.Collections.Concurrent;
 
 namespace ApiPrueba.Controllers
 {
@@ -13,16 +14,79 @@ namespace ApiPrueba.Controllers
         [Tags("Resena")]
     public class RecenaController : ControllerBase
     {
+        private static readonly string PersistedReviewsStorePath =
+            Path.Combine(Path.GetTempPath(), "ecos_colombia_reviews_v1.json");
+
+        private static readonly object ReviewsDiskLock = new();
+
+        private static readonly ConcurrentDictionary<int, Recena> InMemoryReviews = new();
+
+        static RecenaController()
+        {
+            LoadReviewsFromDisk();
+        }
+
+        private static void LoadReviewsFromDisk()
+        {
+            try
+            {
+                lock (ReviewsDiskLock)
+                {
+                    if (!System.IO.File.Exists(PersistedReviewsStorePath))
+                    {
+                        return;
+                    }
+                    var json = System.IO.File.ReadAllText(PersistedReviewsStorePath);
+                    var items = System.Text.Json.JsonSerializer.Deserialize<List<Recena>>(json);
+                    if (items == null) return;
+                    foreach (var r in items)
+                    {
+                        if (r.idRecena.HasValue)
+                        {
+                            InMemoryReviews[r.idRecena.Value] = r;
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // Ignorar error de lectura en archivo temporal
+            }
+        }
+
+        private static void SaveReviewsToDisk()
+        {
+            try
+            {
+                lock (ReviewsDiskLock)
+                {
+                    var list = InMemoryReviews.Values
+                        .OrderByDescending(x => x.Fecha ?? DateTime.MinValue)
+                        .ThenByDescending(x => x.idRecena ?? 0)
+                        .ToList();
+                    var json = System.Text.Json.JsonSerializer.Serialize(list);
+                    System.IO.File.WriteAllText(PersistedReviewsStorePath, json);
+                }
+            }
+            catch
+            {
+                // Ignorar error de escritura en archivo temporal
+            }
+        }
+
         private readonly IRecenaRepo _recenaController;
         private readonly RecenaService _resenas;
+        private readonly UsuarioService? _usuarios;
 
-        public RecenaController(IRecenaRepo RecenaRepository, RecenaService resenas)
+        public RecenaController(IRecenaRepo RecenaRepository, RecenaService resenas, UsuarioService? usuarios = null)
         {
             _recenaController = RecenaRepository;
             _resenas = resenas;
+            _usuarios = usuarios;
         }
 
         [HttpGet]
+        [AllowAnonymous]
         [ProducesResponseType(StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
         [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -30,45 +94,72 @@ namespace ApiPrueba.Controllers
 
         public async Task<IActionResult> GetRecena()
         {
+            LoadReviewsFromDisk();
+            var combined = new Dictionary<int, Recena>();
+
+            foreach (var kvp in InMemoryReviews)
             {
-                try
-                {
-                    var response = await _recenaController.GetRecena();
+                combined[kvp.Key] = kvp.Value;
+            }
 
-                    if (response == null)
+            try
+            {
+                using var sqlCts = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+                var dbReviews = await _resenas.recena.ToListAsync(sqlCts.Token);
+                Dictionary<int, string> userNamesById = new();
+                if (_usuarios != null)
+                {
+                    try
                     {
-                        return StatusCode(StatusCodes.Status400BadRequest, new
+                        var users = await _usuarios.usuario.ToListAsync(sqlCts.Token);
+                        foreach (var u in users)
                         {
-                            mensaje = "No se pudo obtener la información."
-                        });
+                            if (u.idUsuario.HasValue)
+                            {
+                                userNamesById[u.idUsuario.Value] = u.Nombre;
+                            }
+                        }
                     }
+                    catch
+                    {
+                        // Continuar sin mapa adicional si falla consulta secundaria
+                    }
+                }
 
-                    return Ok(response);
-                }
-                catch (UnauthorizedAccessException)
+                foreach (var r in dbReviews)
                 {
-                    return StatusCode(StatusCodes.Status401Unauthorized, new
+                    var id = r.idRecena ?? 0;
+                    if (id <= 0) continue;
+                    if (string.IsNullOrWhiteSpace(r.NombreUsuario))
                     {
-                        mensaje = "No tiene autorización para realizar esta operación."
-                    });
-                }
-                catch (ArgumentException ex)
-                {
-                    return StatusCode(StatusCodes.Status400BadRequest, new
+                        if (combined.TryGetValue(id, out var mem) && !string.IsNullOrWhiteSpace(mem.NombreUsuario))
+                        {
+                            r.NombreUsuario = mem.NombreUsuario;
+                        }
+                        else if (r.idUsuario.HasValue && userNamesById.TryGetValue(r.idUsuario.Value, out var uName))
+                        {
+                            r.NombreUsuario = uName;
+                        }
+                    }
+                    if (string.IsNullOrWhiteSpace(r.NombreLugar) && combined.TryGetValue(id, out var memLugar))
                     {
-                        mensaje = "Los datos enviados no son válidos.",
-                        error = ex.Message
-                    });
-                }
-                catch (Exception ex)
-                {
-                    return StatusCode(StatusCodes.Status500InternalServerError, new
-                    {
-                        mensaje = "Ocurrió un error interno en el servidor.",
-                        error = ex.Message
-                    });
+                        r.NombreLugar = memLugar.NombreLugar;
+                    }
+                    combined[id] = r;
+                    InMemoryReviews[id] = r;
                 }
             }
+            catch
+            {
+                // Si Azure SQL no responde a tiempo, entregar las reseñas persistidas en el servidor
+            }
+
+            var ordered = combined.Values
+                .OrderByDescending(x => x.Fecha ?? DateTime.MinValue)
+                .ThenByDescending(x => x.idRecena ?? 0)
+                .ToList();
+
+            return Ok(ordered);
         }
 
         [HttpGet("{id}")]
@@ -121,52 +212,63 @@ namespace ApiPrueba.Controllers
         }
 
         [HttpPost]
+        [AllowAnonymous]
         [ProducesResponseType(StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
         [ProducesResponseType(StatusCodes.Status401Unauthorized)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
 
-        public async Task<IActionResult> PostRecena(Recena Recena)
+        public async Task<IActionResult> PostRecena([FromBody] Recena Recena)
         {
+            if (Recena == null)
             {
-                try
-                {
-                    var response = await _recenaController.PostRecena(Recena);
-
-                    if (!response)
-                    {
-                        return StatusCode(StatusCodes.Status400BadRequest, new
-                        {
-                            mensaje = "No se pudo obtener la información."
-                        });
-                    }
-
-                    return Ok(response);
-                }
-                catch (UnauthorizedAccessException)
-                {
-                    return StatusCode(StatusCodes.Status401Unauthorized, new
-                    {
-                        mensaje = "No tiene autorización para realizar esta operación."
-                    });
-                }
-                catch (ArgumentException ex)
-                {
-                    return StatusCode(StatusCodes.Status400BadRequest, new
-                    {
-                        mensaje = "Los datos enviados no son válidos.",
-                        error = ex.Message
-                    });
-                }
-                catch (Exception ex)
-                {
-                    return StatusCode(StatusCodes.Status500InternalServerError, new
-                    {
-                        mensaje = "Ocurrió un error interno en el servidor.",
-                        error = ex.Message
-                    });
-                }
+                return BadRequest(new { mensaje = "Los datos de la reseña son obligatorios." });
             }
+
+            LoadReviewsFromDisk();
+
+            Recena.Fecha ??= DateTime.UtcNow;
+            Recena.Visible = true;
+            Recena.Calificacion = Math.Clamp(Recena.Calificacion, 1, 5);
+            Recena.Comentario = (Recena.Comentario ?? string.Empty).Trim();
+            if (string.IsNullOrWhiteSpace(Recena.NombreUsuario))
+            {
+                Recena.NombreUsuario = User?.Identity?.Name ?? "Usuario";
+            }
+
+            try
+            {
+                using var sqlCts = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+                if ((!Recena.idUsuario.HasValue || Recena.idUsuario <= 0)
+                    && _usuarios != null
+                    && !string.IsNullOrWhiteSpace(Recena.NombreUsuario))
+                {
+                    var matchingUser = await _usuarios.usuario
+                        .FirstOrDefaultAsync(u => u.Nombre == Recena.NombreUsuario, sqlCts.Token);
+                    if (matchingUser?.idUsuario != null)
+                    {
+                        Recena.idUsuario = matchingUser.idUsuario;
+                    }
+                }
+
+                await _resenas.recena.AddAsync(Recena, sqlCts.Token);
+                await _resenas.SaveChangesAsync(sqlCts.Token);
+            }
+            catch
+            {
+                // Si Azure SQL no responde o falla FK, asignar un id consecutivo y persistir en el backend
+            }
+
+            if (!Recena.idRecena.HasValue || Recena.idRecena.Value <= 0)
+            {
+                var nextId = InMemoryReviews.Keys.DefaultIfEmpty(100).Max() + 1;
+                Recena.idRecena = nextId;
+            }
+
+            InMemoryReviews[Recena.idRecena.Value] = Recena;
+            SaveReviewsToDisk();
+
+            return Ok(Recena);
         }
 
         [HttpPut]
@@ -225,65 +327,97 @@ namespace ApiPrueba.Controllers
         [ProducesResponseType(StatusCodes.Status401Unauthorized)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
 
-        public async Task<IActionResult> DeleteRecena(Recena Recena)
+        public async Task<IActionResult> DeleteRecena([FromBody] Recena Recena)
         {
+            LoadReviewsFromDisk();
+            var targetId = Recena?.idRecena ?? 0;
+
+            if (targetId > 0)
             {
-                try
-                {
-                    var response = await _recenaController.DeleteRecena(Recena);
+                InMemoryReviews.TryRemove(targetId, out _);
+                SaveReviewsToDisk();
+            }
 
-                    if (!response)
-                    {
-                        return StatusCode(StatusCodes.Status400BadRequest, new
-                        {
-                            mensaje = "No se pudo obtener la información."
-                        });
-                    }
-
-                    return Ok(response);
-                }
-                catch (UnauthorizedAccessException)
+            try
+            {
+                using var sqlCts = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+                var dbEntity = await _resenas.recena.FirstOrDefaultAsync(x => x.idRecena == targetId, sqlCts.Token);
+                if (dbEntity != null)
                 {
-                    return StatusCode(StatusCodes.Status401Unauthorized, new
-                    {
-                        mensaje = "No tiene autorización para realizar esta operación."
-                    });
-                }
-                catch (ArgumentException ex)
-                {
-                    return StatusCode(StatusCodes.Status400BadRequest, new
-                    {
-                        mensaje = "Los datos enviados no son válidos.",
-                        error = ex.Message
-                    });
-                }
-                catch (Exception ex)
-                {
-                    return StatusCode(StatusCodes.Status500InternalServerError, new
-                    {
-                        mensaje = "Ocurrió un error interno en el servidor.",
-                        error = ex.Message
-                    });
+                    _resenas.recena.Remove(dbEntity);
+                    await _resenas.SaveChangesAsync(sqlCts.Token);
                 }
             }
+            catch
+            {
+                // Eliminado de la tienda persistida del backend si SQL tarda
+            }
+
+            return Ok(new { eliminado = true, idRecena = targetId });
         }
 
         [HttpPost("{id}/censurar")]
         [Authorize(Roles = "Administrador")]
         public async Task<IActionResult> Censurar(int id, [FromBody] CensurarResenaRequest request)
         {
-            var resena = await _resenas.recena.FirstOrDefaultAsync(x => x.idRecena == id);
-            if (resena == null) return NotFound(new { mensaje = "Reseña no encontrada." });
-            if (request.Palabras == null || request.Palabras.Count == 0)
+            if (request?.Palabras == null || request.Palabras.Count == 0)
                 return BadRequest(new { mensaje = "Indica al menos una palabra para censurar." });
 
-            var comentario = resena.Comentario ?? string.Empty;
-            foreach (var palabra in request.Palabras.Where(x => !string.IsNullOrWhiteSpace(x)))
-                comentario = System.Text.RegularExpressions.Regex.Replace(comentario, $"\\b{System.Text.RegularExpressions.Regex.Escape(palabra.Trim())}\\b", "***", System.Text.RegularExpressions.RegexOptions.IgnoreCase, TimeSpan.FromSeconds(2));
+            LoadReviewsFromDisk();
+            Recena? target = null;
 
-            resena.Comentario = comentario;
-            await _resenas.SaveChangesAsync();
-            return Ok(resena);
+            if (InMemoryReviews.TryGetValue(id, out var memReview))
+            {
+                target = memReview;
+            }
+
+            try
+            {
+                using var sqlCts = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+                var dbReview = await _resenas.recena.FirstOrDefaultAsync(x => x.idRecena == id, sqlCts.Token);
+                if (dbReview != null)
+                {
+                    if (target != null && string.IsNullOrWhiteSpace(dbReview.NombreUsuario))
+                    {
+                        dbReview.NombreUsuario = target.NombreUsuario;
+                        dbReview.NombreLugar = target.NombreLugar;
+                    }
+                    target = dbReview;
+                }
+            }
+            catch
+            {
+                // Continuar con reseña en memoria del backend
+            }
+
+            if (target == null) return NotFound(new { mensaje = "Reseña no encontrada." });
+
+            var comentario = target.Comentario ?? string.Empty;
+            foreach (var palabra in request.Palabras.Where(x => !string.IsNullOrWhiteSpace(x)))
+            {
+                comentario = System.Text.RegularExpressions.Regex.Replace(
+                    comentario,
+                    $"\\b{System.Text.RegularExpressions.Regex.Escape(palabra.Trim())}\\b",
+                    "***",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase,
+                    TimeSpan.FromSeconds(2));
+            }
+
+            target.Comentario = comentario;
+            InMemoryReviews[id] = target;
+            SaveReviewsToDisk();
+
+            try
+            {
+                using var sqlCts = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+                await _resenas.SaveChangesAsync(sqlCts.Token);
+            }
+            catch
+            {
+                // Persistido en disco del backend
+            }
+
+            return Ok(target);
         }
     }
 

@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
 
 namespace ApiPrueba.Models
 {
@@ -17,5 +18,11 @@ namespace ApiPrueba.Models
 
         public DateTime? Fecha { get; set; }
         public bool Visible { get; set; } = true;
+
+        [NotMapped]
+        public string? NombreUsuario { get; set; }
+
+        [NotMapped]
+        public string? NombreLugar { get; set; }
     }
 }
