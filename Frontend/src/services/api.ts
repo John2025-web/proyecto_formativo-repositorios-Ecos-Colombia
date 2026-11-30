@@ -222,6 +222,44 @@ export async function createAdministrator(token: string, data: { nombre: string;
     return result;
 }
 
+export async function deleteAdministrator(token: string, admin: AdminAccount) {
+    const response = await fetch(`${API_URL}/api/ADMINISTRADORES/${admin.idAdmin}`, {
+        method: "DELETE",
+        credentials: "include",
+        headers: {
+            "Content-Type": "application/json",
+            ...(token ? { Authorization: `Bearer ${token}` } : {})
+        }
+    });
+    if (response.ok) {
+        return response.json().catch(() => ({}));
+    }
+    return authorizedRequest("/api/ADMINISTRADORES", token, {
+        method: "DELETE",
+        body: JSON.stringify({
+            IdAdmin: admin.idAdmin,
+            Nombre: admin.nombre,
+            Correo: admin.correo
+        })
+    });
+}
+
+export async function assignUserAsAdministrator(token: string, idUsuario: number): Promise<AdminAccount> {
+    const response = await fetch(`${API_URL}/api/ADMINISTRADORES/asignar/${idUsuario}`, {
+        method: "POST",
+        credentials: "include",
+        headers: {
+            "Content-Type": "application/json",
+            ...(token ? { Authorization: `Bearer ${token}` } : {})
+        }
+    });
+    const result = await response.json().catch(() => null);
+    if (!response.ok) {
+        throw new Error(result?.mensaje || `No fue posible asignar como administrador: ${response.status}`);
+    }
+    return result;
+}
+
 export async function getAdminUsers(token: string): Promise<AdminUser[]> {
     return authorizedRequest("/api/User/obtenerUsuario", token);
 }

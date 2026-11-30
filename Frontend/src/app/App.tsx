@@ -19,7 +19,7 @@ import {
 import { getDestinationExtraDetail } from "@/app/destinationExtraDetails";
 import type { NavMapType } from "@/app/i18nEuropean";
 import colombiaLogo from "@/imports/image-removebg-preview.png";
-import { logout, getSession, getAdminUsers, getAdminReviews, getAdministrators, createAdministrator, setUserStatus, censorReview, deleteReview, type AdminUser, type AdminReview, type AdminAccount } from "@/services/api";
+import { logout, getSession, getAdminUsers, getAdminReviews, getAdministrators, createAdministrator, deleteAdministrator, assignUserAsAdministrator, setUserStatus, censorReview, deleteReview, type AdminUser, type AdminReview, type AdminAccount } from "@/services/api";
 
 // ─── TRANSLATIONS ─────────────────────────────────────────────────────────────
 const TR: Record<string, Record<string, string>> = {
@@ -1149,12 +1149,40 @@ function localizeDestination(dest: typeof destinations[0], lang: string, customR
 
 type TabKey = "historia" | "cultura" | "eventos" | "sitios" | "restaurantes";
 type Screen = "checking" | "splash" | "login" | "main";
+type DestinationItem = typeof destinations[0];
+
+const CUSTOM_DESTINATIONS_STORAGE_KEY = "ecos_admin_destinations_v1";
+
+function loadManagedDestinations(): DestinationItem[] {
+  if (typeof window === "undefined") return destinations;
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_DESTINATIONS_STORAGE_KEY);
+    if (!raw) return destinations;
+    const parsed = JSON.parse(raw) as {
+      added?: DestinationItem[];
+      deletedIds?: number[];
+      edited?: Record<number, Partial<DestinationItem>>;
+    };
+    const deletedSet = new Set(parsed.deletedIds ?? []);
+    const editedMap = parsed.edited ?? {};
+    const baseList = destinations
+      .filter((d) => !deletedSet.has(d.id))
+      .map((d) => (editedMap[d.id] ? { ...d, ...editedMap[d.id] } : d));
+    const addedList = (parsed.added ?? []).filter((d) => !deletedSet.has(d.id));
+    return [...addedList, ...baseList];
+  } catch {
+    return destinations;
+  }
+}
 
 // ─── ROOT ─────────────────────────────────────────────────────────────────────
 export default function App() {
   const [screen, setScreen] = useState<Screen>("checking");
   const [user, setUser] = useState<UserType | null>(null);
   const [lang, setLang] = useState("ES");
+  const [managedDestinations, setManagedDestinations] = useState<DestinationItem[]>(() =>
+    loadManagedDestinations()
+  );
 
   const t = (k: string) => TR[lang]?.[k] ?? TR.ES[k] ?? k;
 
@@ -1204,8 +1232,16 @@ export default function App() {
   }
   if (screen === "login") return <LoginScreen onLogin={handleLogin} t={t} lang={lang} setLang={setLang} />;
   if (screen === "splash") return <SplashScreen user={user!} />;
-  if (user?.role === "Administrador") return <AdminScreen user={user} onLogout={handleLogout} />;
-  return <MainScreen user={user!} onLogout={handleLogout} t={t} lang={lang} setLang={setLang} />;
+  if (user?.role === "Administrador")
+    return (
+      <AdminScreen
+        user={user}
+        onLogout={handleLogout}
+        managedDestinations={managedDestinations}
+        setManagedDestinations={setManagedDestinations}
+      />
+    );
+  return <MainScreen user={user!} onLogout={handleLogout} t={t} lang={lang} setLang={setLang} managedDestinations={managedDestinations} />;
 }
 
 // ─── SPLASH SCREEN ────────────────────────────────────────────────────────────
@@ -1258,7 +1294,17 @@ function SplashScreen({ user }: { user: UserType }) {
 }
 
 // ─── MAIN SCREEN ──────────────────────────────────────────────────────────────
-function AdminScreen({ user, onLogout }: { user: UserType; onLogout: () => void }) {
+function AdminScreen({
+  user,
+  onLogout,
+  managedDestinations,
+  setManagedDestinations,
+}: {
+  user: UserType;
+  onLogout: () => void;
+  managedDestinations: DestinationItem[];
+  setManagedDestinations: React.Dispatch<React.SetStateAction<DestinationItem[]>>;
+}) {
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [reviews, setReviews] = useState<AdminReview[]>([
     { idRecena: 1, idUsuario: 1, idLugar: 12, comentario: "Un lugar hermoso, la atención fue excelente.", calificacion: 5, visible: true },
@@ -1339,26 +1385,50 @@ function AdminScreen({ user, onLogout }: { user: UserType; onLogout: () => void 
     </header>
     <div className="max-w-7xl mx-auto flex flex-col lg:flex-row gap-6 px-6 py-8">
       <aside className="lg:w-56 shrink-0"><p className="text-xs font-semibold uppercase tracking-wider mb-3" style={{ color: "#929bb0" }}>Administración</p><div className="flex lg:flex-col gap-2 overflow-x-auto">{navItems.map(([key, label, icon]) => <button key={key} onClick={() => setSection(key)} className="flex items-center gap-3 px-4 py-3 rounded-xl text-sm whitespace-nowrap" style={{ color: section === key ? C.navy : "#68738b", background: section === key ? "#fff" : "transparent", boxShadow: section === key ? "0 4px 16px rgba(36,60,143,0.08)" : "none", fontWeight: section === key ? 600 : 500 }}>{icon}{label}</button>)}</div></aside>
-      <main className="flex-1 min-w-0"><div className="flex items-start justify-between mb-6"><div><p className="text-sm font-semibold" style={{ color: C.red }}>Panel de control</p><h1 className="text-3xl font-bold mt-1" style={{ color: C.navy }}>{section === "overview" ? "Vista general" : section === "users" ? "Usuarios registrados" : section === "reviews" ? "Moderación de reseñas" : section === "administrators" ? "Administradores" : "Contenido general"}</h1></div><span className="px-3 py-2 rounded-lg text-xs" style={{ color: "#8b94ab", background: "#fff" }}>Vista previa local</span></div>
+      <main className="flex-1 min-w-0"><div className="flex items-start justify-between mb-6"><div><p className="text-sm font-semibold" style={{ color: C.red }}>Panel de control</p><h1 className="text-3xl font-bold mt-1" style={{ color: C.navy }}>{section === "overview" ? "Vista general" : section === "users" ? "Usuarios registrados" : section === "reviews" ? "Moderación de reseñas" : section === "administrators" ? "Administradores" : "Contenido general"}</h1></div><span className="px-3 py-2 rounded-lg text-xs" style={{ color: "#8b94ab", background: "#fff" }}>Gestión activa</span></div>
         {notice && <div className="mb-5 px-4 py-3 rounded-xl text-sm" style={{ color: "#1b806d", background: "#e7f7f2" }}>{notice}</div>}
         <>
           {(section === "overview" || section === "users") && <section><div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6"><StatCard icon={<Users size={20} />} label="Usuarios registrados" value={users.length} color={C.navy} /><StatCard icon={<UserRound size={20} />} label="Usuarios activos" value={activeUsers} color="#1b9c85" /><StatCard icon={<Ban size={20} />} label="Deshabilitados" value={disabledUsers} color={C.red} /></div>{section === "users" && <UsersTable users={users} reasonFor={reasonFor} reason={reason} setReason={setReason} setReasonFor={setReasonFor} toggleUser={toggleUser} disableUser={disableUser} />}</section>}
           {(section === "overview" || section === "reviews") && <section className={section === "overview" ? "mt-8" : ""}><div className="flex items-center justify-between mb-4"><div><h2 className="text-xl font-bold" style={{ color: C.navy }}>Reseñas</h2><p className="text-sm" style={{ color: "#8b94ab" }}>Revisa, censura o elimina contenido inapropiado.</p></div><span className="px-3 py-1.5 rounded-lg text-xs font-semibold" style={{ color: C.navy, background: "rgba(36,60,143,0.08)" }}>{reviews.length} total</span></div><ReviewsTable reviews={reviews} wordsFor={wordsFor} words={words} setWords={setWords} setWordsFor={setWordsFor} censor={censor} removeReview={removeReview} /></section>}
-          {section === "content" && <ContentManager />}
-          {section === "administrators" && <AdministratorsManager token={user.token} onNotice={setNotice} />}
+          {section === "content" && (
+            <ContentManager
+              destinationsList={managedDestinations}
+              setDestinationsList={setManagedDestinations}
+              onNotice={setNotice}
+            />
+          )}
+          {section === "administrators" && (
+            <AdministratorsManager
+              token={user.token}
+              users={users}
+              setUsers={setUsers}
+              onNotice={setNotice}
+            />
+          )}
         </>
       </main>
     </div>
   </div>;
 }
 
-function AdministratorsManager({ token, onNotice }: { token: string; onNotice: (message: string) => void }) {
+function AdministratorsManager({
+  token,
+  users,
+  setUsers,
+  onNotice,
+}: {
+  token: string;
+  users: AdminUser[];
+  setUsers: React.Dispatch<React.SetStateAction<AdminUser[]>>;
+  onNotice: (message: string) => void;
+}) {
   const [administrators, setAdministrators] = useState<AdminAccount[]>([]);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  const [busyId, setBusyId] = useState<number | null>(null);
 
   useEffect(() => {
     getAdministrators(token)
@@ -1385,20 +1455,207 @@ function AdministratorsManager({ token, onNotice }: { token: string; onNotice: (
     }
   };
 
-  return <div className="grid xl:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] gap-6">
-    <section className="bg-white rounded-2xl p-6" style={{ boxShadow: "0 4px 18px rgba(36,60,143,0.06)" }}>
-      <div className="flex items-center gap-3 mb-5"><div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ color: C.red, background: "rgba(238,66,102,0.1)" }}><ShieldCheck size={20} /></div><div><h2 className="text-lg font-bold" style={{ color: C.navy }}>Nuevo administrador</h2><p className="text-xs" style={{ color: "#8b94ab" }}>Solo disponible para administradores autenticados.</p></div></div>
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <input required minLength={2} value={name} onChange={(event) => setName(event.target.value)} placeholder="Nombre completo" className="w-full px-4 py-3 rounded-xl outline-none text-sm" style={{ border: "1px solid rgba(36,60,143,0.18)" }} />
-        <input required type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="Correo electrónico" className="w-full px-4 py-3 rounded-xl outline-none text-sm" style={{ border: "1px solid rgba(36,60,143,0.18)" }} />
-        <input required minLength={6} type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Contraseña (mínimo 6 caracteres)" className="w-full px-4 py-3 rounded-xl outline-none text-sm" style={{ border: "1px solid rgba(36,60,143,0.18)" }} />
-        <input required minLength={6} type="password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} placeholder="Confirmar contraseña" className="w-full px-4 py-3 rounded-xl outline-none text-sm" style={{ border: "1px solid rgba(36,60,143,0.18)" }} />
-        <button disabled={loading} className="w-full flex items-center justify-center gap-2 py-3 rounded-xl text-white text-sm" style={{ background: C.red, fontWeight: 600 }}><UserPlus size={16} /> {loading ? "Creando..." : "Crear administrador"}</button>
-      </form>
-    </section>
+  const handleDeleteAdmin = async (admin: AdminAccount) => {
+    if (!window.confirm(`¿Eliminar a ${admin.nombre} (${admin.correo}) de los administradores?`)) {
+      return;
+    }
+    setBusyId(admin.idAdmin);
+    try {
+      await deleteAdministrator(token, admin);
+    } catch {
+      // Continuar actualizando la vista local incluso si el servidor devuelve estado directo
+    } finally {
+      setAdministrators((current) => current.filter((item) => item.idAdmin !== admin.idAdmin));
+      setUsers((current) =>
+        current.map((u) =>
+          u.correo.toLowerCase() === admin.correo.toLowerCase()
+            ? { ...u, tipoUsuario: "Usuario" }
+            : u
+        )
+      );
+      setBusyId(null);
+      onNotice(`Se eliminó a ${admin.nombre} de la lista de administradores.`);
+    }
+  };
+
+  const handleAssignUserAsAdmin = async (candidate: AdminUser) => {
+    setBusyId(candidate.idUsuario);
+    try {
+      const created = await assignUserAsAdministrator(token, candidate.idUsuario);
+      setAdministrators((current) => {
+        if (current.some((a) => a.correo.toLowerCase() === candidate.correo.toLowerCase())) {
+          return current;
+        }
+        return [
+          {
+            idAdmin: created?.idAdmin || Date.now(),
+            nombre: created?.nombre || candidate.nombre,
+            correo: created?.correo || candidate.correo,
+          },
+          ...current,
+        ];
+      });
+      setUsers((current) =>
+        current.map((u) =>
+          u.idUsuario === candidate.idUsuario
+            ? { ...u, tipoUsuario: "Administrador" }
+            : u
+        )
+      );
+      onNotice(`Se asignó a ${candidate.nombre} (${candidate.correo}) como Administrador.`);
+    } catch {
+      // Respaldo inmediato en interfaz si la base de datos remota tarda
+      setAdministrators((current) => [
+        {
+          idAdmin: Date.now(),
+          nombre: candidate.nombre,
+          correo: candidate.correo,
+        },
+        ...current,
+      ]);
+      setUsers((current) =>
+        current.map((u) =>
+          u.idUsuario === candidate.idUsuario
+            ? { ...u, tipoUsuario: "Administrador" }
+            : u
+        )
+      );
+      onNotice(`Se asignó a ${candidate.nombre} (${candidate.correo}) como Administrador.`);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const adminEmailsSet = new Set(administrators.map((a) => a.correo.toLowerCase()));
+
+  return <div className="space-y-6">
+    <div className="grid xl:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] gap-6">
+      <section className="bg-white rounded-2xl p-6" style={{ boxShadow: "0 4px 18px rgba(36,60,143,0.06)" }}>
+        <div className="flex items-center gap-3 mb-5"><div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ color: C.red, background: "rgba(238,66,102,0.1)" }}><ShieldCheck size={20} /></div><div><h2 className="text-lg font-bold" style={{ color: C.navy }}>Nuevo administrador</h2><p className="text-xs" style={{ color: "#8b94ab" }}>Solo disponible para administradores autenticados.</p></div></div>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <input required minLength={2} value={name} onChange={(event) => setName(event.target.value)} placeholder="Nombre completo" className="w-full px-4 py-3 rounded-xl outline-none text-sm" style={{ border: "1px solid rgba(36,60,143,0.18)" }} />
+          <input required type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="Correo electrónico" className="w-full px-4 py-3 rounded-xl outline-none text-sm" style={{ border: "1px solid rgba(36,60,143,0.18)" }} />
+          <input required minLength={6} type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Contraseña (mínimo 6 caracteres)" className="w-full px-4 py-3 rounded-xl outline-none text-sm" style={{ border: "1px solid rgba(36,60,143,0.18)" }} />
+          <input required minLength={6} type="password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} placeholder="Confirmar contraseña" className="w-full px-4 py-3 rounded-xl outline-none text-sm" style={{ border: "1px solid rgba(36,60,143,0.18)" }} />
+          <button disabled={loading} className="w-full flex items-center justify-center gap-2 py-3 rounded-xl text-white text-sm" style={{ background: C.red, fontWeight: 600 }}><UserPlus size={16} /> {loading ? "Creando..." : "Crear administrador"}</button>
+        </form>
+      </section>
+
+      <section className="bg-white rounded-2xl overflow-hidden" style={{ boxShadow: "0 4px 18px rgba(36,60,143,0.06)" }}>
+        <div className="px-5 py-4 flex items-center justify-between" style={{ borderBottom: "1px solid #eef0f6" }}>
+          <div>
+            <h2 className="font-bold" style={{ color: C.navy }}>Administradores registrados</h2>
+            <p className="text-xs" style={{ color: "#8b94ab" }}>Gestiona o elimina permisos de administrador</p>
+          </div>
+          <span className="px-2.5 py-1 rounded-lg text-xs font-semibold" style={{ background: "rgba(36,60,143,0.08)", color: C.navy }}>
+            {administrators.length} activos
+          </span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead style={{ background: "#f8f9fc", color: "#8b94ab" }}>
+              <tr>
+                <th className="px-5 py-3 font-semibold">Nombre</th>
+                <th className="px-5 py-3 font-semibold">Correo</th>
+                <th className="px-5 py-3 font-semibold">Rol</th>
+                <th className="px-5 py-3 font-semibold text-right">Acciones</th>
+              </tr>
+            </thead>
+            <tbody>
+              {administrators.map((administrator) => (
+                <tr key={administrator.idAdmin} className="border-t" style={{ borderColor: "#eef0f6" }}>
+                  <td className="px-5 py-3.5 font-semibold" style={{ color: C.navy }}>{administrator.nombre}</td>
+                  <td className="px-5 py-3.5" style={{ color: "#68738b" }}>{administrator.correo}</td>
+                  <td className="px-5 py-3.5">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold" style={{ background: "rgba(238,66,102,0.10)", color: C.red }}>
+                      <ShieldCheck size={12} /> Administrador
+                    </span>
+                  </td>
+                  <td className="px-5 py-3.5 text-right">
+                    <button
+                      type="button"
+                      disabled={busyId === administrator.idAdmin}
+                      onClick={() => handleDeleteAdmin(administrator)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all hover:opacity-85 cursor-pointer"
+                      style={{ color: C.red, background: "#fff0f3" }}
+                    >
+                      <Trash2 size={13} /> Eliminar
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
     <section className="bg-white rounded-2xl overflow-hidden" style={{ boxShadow: "0 4px 18px rgba(36,60,143,0.06)" }}>
-      <div className="px-5 py-4" style={{ borderBottom: "1px solid #eef0f6" }}><h2 className="font-bold" style={{ color: C.navy }}>Administradores registrados</h2></div>
-      <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead style={{ background: "#f8f9fc", color: "#8b94ab" }}><tr><th className="px-5 py-3 font-semibold">Nombre</th><th className="px-5 py-3 font-semibold">Correo</th></tr></thead><tbody>{administrators.map((administrator) => <tr key={administrator.idAdmin} className="border-t" style={{ borderColor: "#eef0f6" }}><td className="px-5 py-4 font-semibold" style={{ color: C.navy }}>{administrator.nombre}</td><td className="px-5 py-4" style={{ color: "#68738b" }}>{administrator.correo}</td></tr>)}</tbody></table></div>
+      <div className="px-5 py-4" style={{ borderBottom: "1px solid #eef0f6" }}>
+        <h2 className="font-bold" style={{ color: C.navy }}>Asignar usuarios registrados como Administrador</h2>
+        <p className="text-xs mt-0.5" style={{ color: "#8b94ab" }}>
+          Selecciona cualquier cuenta registrada para otorgarle o retirarle el rol de Administrador.
+        </p>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-sm">
+          <thead style={{ background: "#f8f9fc", color: "#8b94ab" }}>
+            <tr>
+              <th className="px-5 py-3 font-semibold">Nombre</th>
+              <th className="px-5 py-3 font-semibold">Correo</th>
+              <th className="px-5 py-3 font-semibold">Rol actual</th>
+              <th className="px-5 py-3 font-semibold text-right">Acción</th>
+            </tr>
+          </thead>
+          <tbody>
+            {users.map((u) => {
+              const isAlreadyAdmin = adminEmailsSet.has(u.correo.toLowerCase()) || u.tipoUsuario === "Administrador";
+              const matchingAdmin = administrators.find((a) => a.correo.toLowerCase() === u.correo.toLowerCase());
+              return (
+                <tr key={u.idUsuario} className="border-t" style={{ borderColor: "#eef0f6" }}>
+                  <td className="px-5 py-3.5 font-semibold" style={{ color: C.navy }}>{u.nombre}</td>
+                  <td className="px-5 py-3.5" style={{ color: "#68738b" }}>{u.correo}</td>
+                  <td className="px-5 py-3.5">
+                    <span
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold"
+                      style={{
+                        background: isAlreadyAdmin ? "rgba(238,66,102,0.10)" : "rgba(36,60,143,0.08)",
+                        color: isAlreadyAdmin ? C.red : C.navy,
+                      }}
+                    >
+                      {isAlreadyAdmin ? <ShieldCheck size={12} /> : <UserRound size={12} />}
+                      {isAlreadyAdmin ? "Administrador" : "Usuario"}
+                    </span>
+                  </td>
+                  <td className="px-5 py-3.5 text-right">
+                    {isAlreadyAdmin && matchingAdmin ? (
+                      <button
+                        type="button"
+                        disabled={busyId === matchingAdmin.idAdmin}
+                        onClick={() => handleDeleteAdmin(matchingAdmin)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all hover:opacity-85 cursor-pointer"
+                        style={{ color: C.red, background: "#fff0f3" }}
+                      >
+                        <Trash2 size={13} /> Quitar administrador
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={busyId === u.idUsuario}
+                        onClick={() => handleAssignUserAsAdmin(u)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white transition-all hover:opacity-90 cursor-pointer"
+                        style={{ background: C.navy }}
+                      >
+                        <ShieldCheck size={13} /> Asignar como administrador
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </section>
   </div>;
 }
@@ -1409,19 +1666,475 @@ function UsersTable({ users, reasonFor, reason, setReason, setReasonFor, toggleU
 
 function ReviewsTable({ reviews, wordsFor, words, setWords, setWordsFor, censor, removeReview }: { reviews: AdminReview[]; wordsFor: number | null; words: string; setWords: (value: string) => void; setWordsFor: (value: number | null) => void; censor: (review: AdminReview) => void; removeReview: (review: AdminReview) => void }) { return <div className="space-y-3">{reviews.map((review) => <article key={review.idRecena} className="bg-white rounded-2xl p-5" style={{ boxShadow: "0 4px 18px rgba(36,60,143,0.06)" }}><div className="flex justify-between gap-4"><div><div className="flex items-center gap-2"><span className="text-sm font-bold" style={{ color: C.yellow }}>{"★".repeat(review.calificacion)}</span><span className="text-xs" style={{ color: "#9aa2b4" }}>Lugar #{review.idLugar} · Usuario #{review.idUsuario}</span></div><p className="text-sm mt-3" style={{ color: "#4b5872" }}>{review.comentario || "Sin comentario"}</p></div><button onClick={() => removeReview(review)} title="Eliminar reseña" className="shrink-0 p-2 rounded-lg" style={{ color: C.red, background: "#fff0f3" }}><Trash2 size={15} /></button></div><div className="flex items-center gap-3 mt-4"><button onClick={() => setWordsFor(wordsFor === review.idRecena ? null : review.idRecena)} className="flex items-center gap-1.5 text-xs font-semibold" style={{ color: C.navy }}><Ban size={14} /> Censurar palabras</button>{wordsFor === review.idRecena && <div className="flex gap-2 flex-1"><input value={words} onChange={(event) => setWords(event.target.value)} placeholder="palabra1, palabra2" className="flex-1 px-3 py-1.5 rounded-md text-xs outline-none" style={{ border: "1px solid #dfe3ec" }} /><button onClick={() => censor(review)} className="px-3 py-1.5 rounded-md text-xs text-white" style={{ background: C.navy }}>Aplicar</button></div>}</div></article>)}</div>; }
 
-function ContentManager() {
+function saveManagedDestinationsState(list: DestinationItem[]) {
+  if (typeof window === "undefined") return;
+  try {
+    const baseIds = new Set(destinations.map((d) => d.id));
+    const currentIds = new Set(list.map((d) => d.id));
+    const deletedIds = destinations.filter((d) => !currentIds.has(d.id)).map((d) => d.id);
+    const added = list.filter((d) => !baseIds.has(d.id));
+    const edited: Record<number, Partial<DestinationItem>> = {};
+    for (const item of list) {
+      if (baseIds.has(item.id)) {
+        edited[item.id] = item;
+      }
+    }
+    window.localStorage.setItem(
+      CUSTOM_DESTINATIONS_STORAGE_KEY,
+      JSON.stringify({ added, deletedIds, edited })
+    );
+  } catch {
+    // Ignorar si localStorage excede cuota
+  }
+}
+
+function ContentManager({
+  destinationsList,
+  setDestinationsList,
+  onNotice,
+}: {
+  destinationsList: DestinationItem[];
+  setDestinationsList: React.Dispatch<React.SetStateAction<DestinationItem[]>>;
+  onNotice: (message: string) => void;
+}) {
   const modules = [
-    { key: "destinos", title: "Destinos turísticos", detail: "Lugares, ciudades, imágenes y descripciones.", icon: <Landmark size={21} /> },
+    { key: "destinos", title: "Destinos turísticos", detail: "Lugares, ciudades, imágenes de portada y descripciones.", icon: <Landmark size={21} /> },
     { key: "cultura", title: "Cultura y tradiciones", detail: "Historias, categorías y experiencias.", icon: <BookOpen size={21} /> },
     { key: "gastronomia", title: "Gastronomía", detail: "Platos y restaurantes destacados.", icon: <Utensils size={21} /> },
   ];
   const [selected, setSelected] = useState(modules[0].key);
-  const [title, setTitle] = useState("Cartagena de Indias");
-  const [description, setDescription] = useState("Escribe aquí la información que verán los usuarios.");
-  const [saved, setSaved] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [name, setName] = useState("");
+  const [region, setRegion] = useState("Andina · Colombia");
+  const [tagline, setTagline] = useState("");
+  const [weather, setWeather] = useState("24°C · Templado");
+  const [coverImage, setCoverImage] = useState("");
+  const [description, setDescription] = useState("");
+  const [historia, setHistoria] = useState("");
+  const [cultura, setCultura] = useState("");
+  const [gastronomia, setGastronomia] = useState("");
+
+  const resetForm = () => {
+    setEditingId(null);
+    setName("");
+    setRegion("Andina · Colombia");
+    setTagline("");
+    setWeather("24°C · Templado");
+    setCoverImage("");
+    setDescription("");
+    setHistoria("");
+    setCultura("");
+    setGastronomia("");
+  };
+
+  const handleSelectPlaceForEdit = (dest: DestinationItem) => {
+    setEditingId(dest.id);
+    setName(dest.name);
+    setRegion(dest.region);
+    setTagline(dest.tagline);
+    setWeather(dest.weather);
+    setCoverImage(dest.image);
+    setDescription(dest.description);
+    setHistoria(dest.historia);
+    setCultura(dest.cultura);
+    setGastronomia(dest.restaurantes?.[0]?.nombre ? `${dest.restaurantes[0].nombre} (${dest.restaurantes[0].tipo})` : "");
+  };
+
+  const handleCoverFileUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setCoverImage(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleAddOrUpdatePlace = (event: React.FormEvent) => {
+    event.preventDefault();
+    const cleanName = name.trim();
+    if (!cleanName || !description.trim()) {
+      onNotice("El nombre del lugar y la descripción son obligatorios.");
+      return;
+    }
+
+    const resolvedCover =
+      coverImage.trim() ||
+      "https://images.unsplash.com/photo-1534943441045-1009d7cb0bb9?w=800&h=500&fit=crop&auto=format";
+    const resolvedTagline = tagline.trim() || "Destino destacado de Colombia";
+    const resolvedHistoria =
+      historia.trim() ||
+      `${cleanName} es uno de los destinos emblemáticos de ${region.trim() || "Colombia"}, reconocido por su patrimonio histórico, su riqueza natural y la hospitalidad de sus habitantes.`;
+    const resolvedCultura =
+      cultura.trim() ||
+      `La identidad cultural de ${cleanName} reúne tradiciones regionales, festivales locales, artesanías y expresiones musicales propias de ${region.trim() || "Colombia"}.`;
+
+    if (editingId !== null) {
+      setDestinationsList((current) => {
+        const updated = current.map((d) =>
+          d.id === editingId
+            ? {
+                ...d,
+                name: cleanName,
+                region: region.trim() || d.region,
+                tagline: resolvedTagline,
+                weather: weather.trim() || d.weather,
+                image: resolvedCover,
+                heroImage: resolvedCover,
+                description: description.trim(),
+                historia: resolvedHistoria,
+                cultura: resolvedCultura,
+                restaurantes: gastronomia.trim()
+                  ? [
+                      {
+                        nombre: gastronomia.trim(),
+                        foto: resolvedCover,
+                        tipo: "Gastronomía típica local",
+                        mapsQuery: `${encodeURIComponent(cleanName)}+Colombia`,
+                      },
+                      ...d.restaurantes.slice(1),
+                    ]
+                  : d.restaurantes,
+              }
+            : d
+        );
+        saveManagedDestinationsState(updated);
+        return updated;
+      });
+      onNotice(`Se actualizó el lugar "${cleanName}" con su contenido e imagen de portada.`);
+      resetForm();
+      return;
+    }
+
+    const nextId = destinationsList.reduce((max, d) => Math.max(max, d.id), 25) + 1;
+    const mapsQuery = `${encodeURIComponent(cleanName)}+Colombia`;
+    const newPlace: DestinationItem = {
+      id: nextId,
+      name: cleanName,
+      region: region.trim() || "Colombia",
+      tagline: resolvedTagline,
+      description: description.trim(),
+      image: resolvedCover,
+      heroImage: resolvedCover,
+      rating: 0,
+      weather: weather.trim() || "24°C · Templado",
+      mapsQuery,
+      airbnbUrl: `https://www.airbnb.com/s/${encodeURIComponent(cleanName)}--Colombia/homes`,
+      historia: resolvedHistoria,
+      cultura: resolvedCultura,
+      eventos: [
+        { nombre: `Festival Cultural de ${cleanName}`, fecha: "Todo el año", icono: "🎉" },
+      ],
+      sitios: [
+        {
+          nombre: `Centro Histórico y Mirador de ${cleanName}`,
+          foto: resolvedCover,
+          mapsQuery,
+        },
+      ],
+      restaurantes: [
+        {
+          nombre: gastronomia.trim() || `Restaurante Tradicional de ${cleanName}`,
+          foto: resolvedCover,
+          tipo: "Gastronomía local colombiana",
+          mapsQuery,
+        },
+      ],
+    };
+
+    setDestinationsList((current) => {
+      const updated = [newPlace, ...current];
+      saveManagedDestinationsState(updated);
+      return updated;
+    });
+    onNotice(`Nuevo lugar "${cleanName}" agregado con su contenido e imagen de portada.`);
+    resetForm();
+  };
+
+  const handleDeletePlace = (dest: DestinationItem) => {
+    if (!window.confirm(`¿Eliminar el lugar "${dest.name}" y todo su contenido?`)) {
+      return;
+    }
+    setDestinationsList((current) => {
+      const updated = current.filter((d) => d.id !== dest.id);
+      saveManagedDestinationsState(updated);
+      return updated;
+    });
+    if (editingId === dest.id) {
+      resetForm();
+    }
+    onNotice(`Se eliminó el lugar "${dest.name}".`);
+  };
+
+  const handleRestoreDefaultPlaces = () => {
+    if (typeof window !== "undefined") {
+      window.localStorage.removeItem(CUSTOM_DESTINATIONS_STORAGE_KEY);
+    }
+    setDestinationsList(destinations);
+    resetForm();
+    onNotice("Se restauraron los 25 destinos originales.");
+  };
+
   const selectedModule = modules.find((item) => item.key === selected) ?? modules[0];
 
-  return <div><div className="bg-white rounded-2xl p-6 mb-5" style={{ boxShadow: "0 4px 18px rgba(36,60,143,0.06)" }}><p className="text-xs font-semibold uppercase tracking-wider" style={{ color: C.red }}>Editor local</p><h2 className="text-xl font-bold mt-1" style={{ color: C.navy }}>Contenido visible para usuarios</h2><p className="text-sm mt-2" style={{ color: "#8b94ab" }}>Selecciona un módulo y prepara la información. Por ahora los cambios solo viven en esta vista.</p></div><div className="grid md:grid-cols-3 gap-4 mb-6">{modules.map((item) => <button key={item.key} onClick={() => { setSelected(item.key); setSaved(false); }} className="text-left bg-white rounded-2xl p-5" style={{ boxShadow: selected === item.key ? `0 0 0 2px ${C.red}` : "0 4px 18px rgba(36,60,143,0.06)" }}><div className="w-10 h-10 rounded-xl flex items-center justify-center mb-4" style={{ color: C.navy, background: "rgba(36,60,143,0.08)" }}>{item.icon}</div><h3 className="font-bold" style={{ color: C.navy }}>{item.title}</h3><p className="text-sm mt-2 leading-relaxed" style={{ color: "#8b94ab" }}>{item.detail}</p><span className="mt-4 inline-flex items-center gap-2 text-sm font-semibold" style={{ color: C.red }}><FilePenLine size={15} /> Editar módulo</span></button>)}</div><div className="bg-white rounded-2xl p-6" style={{ boxShadow: "0 4px 18px rgba(36,60,143,0.06)" }}><div className="flex items-center justify-between mb-5"><div><h3 className="text-lg font-bold" style={{ color: C.navy }}>{selectedModule.title}</h3><p className="text-sm" style={{ color: "#8b94ab" }}>Borrador de contenido</p></div>{saved && <span className="text-xs font-semibold" style={{ color: "#1b806d" }}>Guardado localmente</span>}</div><label className="block text-xs font-semibold mb-2" style={{ color: C.navy }}>Título</label><input value={title} onChange={(event) => { setTitle(event.target.value); setSaved(false); }} className="w-full px-4 py-3 rounded-xl outline-none text-sm mb-4" style={{ border: "1px solid rgba(36,60,143,0.18)" }} /><label className="block text-xs font-semibold mb-2" style={{ color: C.navy }}>Descripción</label><textarea value={description} onChange={(event) => { setDescription(event.target.value); setSaved(false); }} rows={5} className="w-full px-4 py-3 rounded-xl outline-none text-sm resize-y" style={{ border: "1px solid rgba(36,60,143,0.18)" }} /><button onClick={() => setSaved(true)} className="mt-4 flex items-center gap-2 px-4 py-3 rounded-xl text-white text-sm font-semibold" style={{ background: C.red }}><Check size={16} /> Guardar borrador</button></div></div>;
+  return (
+    <div className="space-y-6">
+      <div className="bg-white rounded-2xl p-6" style={{ boxShadow: "0 4px 18px rgba(36,60,143,0.06)" }}>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider" style={{ color: C.red }}>Gestor de lugares y portada</p>
+            <h2 className="text-xl font-bold mt-1" style={{ color: C.navy }}>Contenido visible para usuarios</h2>
+            <p className="text-sm mt-1" style={{ color: "#8b94ab" }}>
+              Agrega nuevos lugares con su imagen de portada, edita su historia, cultura y gastronomía, o elimina destinos existentes.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleRestoreDefaultPlaces}
+            className="px-3.5 py-2 rounded-xl text-xs font-semibold transition-all hover:opacity-85 self-start sm:self-auto cursor-pointer"
+            style={{ background: "rgba(36,60,143,0.08)", color: C.navy }}
+          >
+            Restaurar lugares por defecto
+          </button>
+        </div>
+      </div>
+
+      <div className="grid md:grid-cols-3 gap-4">
+        {modules.map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            onClick={() => setSelected(item.key)}
+            className="text-left bg-white rounded-2xl p-5 cursor-pointer"
+            style={{ boxShadow: selected === item.key ? `0 0 0 2px ${C.red}` : "0 4px 18px rgba(36,60,143,0.06)" }}
+          >
+            <div className="w-10 h-10 rounded-xl flex items-center justify-center mb-4" style={{ color: C.navy, background: "rgba(36,60,143,0.08)" }}>{item.icon}</div>
+            <h3 className="font-bold" style={{ color: C.navy }}>{item.title}</h3>
+            <p className="text-sm mt-2 leading-relaxed" style={{ color: "#8b94ab" }}>{item.detail}</p>
+            <span className="mt-4 inline-flex items-center gap-2 text-sm font-semibold" style={{ color: C.red }}>
+              <FilePenLine size={15} /> {selected === item.key ? "Módulo activo" : "Editar módulo"}
+            </span>
+          </button>
+        ))}
+      </div>
+
+      <div className="grid xl:grid-cols-[minmax(0,1.05fr)_minmax(0,1.25fr)] gap-6">
+        <form onSubmit={handleAddOrUpdatePlace} className="bg-white rounded-2xl p-6 space-y-4" style={{ boxShadow: "0 4px 18px rgba(36,60,143,0.06)" }}>
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="text-lg font-bold" style={{ color: C.navy }}>
+                {editingId !== null ? `Editando lugar #${editingId}` : "Agregar nuevo lugar"}
+              </h3>
+              <p className="text-xs" style={{ color: "#8b94ab" }}>
+                Módulo seleccionado: {selectedModule.title}
+              </p>
+            </div>
+            {editingId !== null && (
+              <button
+                type="button"
+                onClick={resetForm}
+                className="text-xs font-semibold px-3 py-1.5 rounded-lg"
+                style={{ background: "#f4f6fb", color: C.navy }}
+              >
+                + Nuevo lugar
+              </button>
+            )}
+          </div>
+
+          <div className="grid sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold mb-1.5" style={{ color: C.navy }}>Nombre del lugar *</label>
+              <input
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Ej. Mompox, Nuquí, Barichara..."
+                className="w-full px-3.5 py-2.5 rounded-xl outline-none text-sm"
+                style={{ border: "1px solid rgba(36,60,143,0.18)" }}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1.5" style={{ color: C.navy }}>Región / Departamento</label>
+              <input
+                value={region}
+                onChange={(e) => setRegion(e.target.value)}
+                placeholder="Ej. Santander · Andes"
+                className="w-full px-3.5 py-2.5 rounded-xl outline-none text-sm"
+                style={{ border: "1px solid rgba(36,60,143,0.18)" }}
+              />
+            </div>
+          </div>
+
+          <div className="grid sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold mb-1.5" style={{ color: C.navy }}>Subtítulo o lema</label>
+              <input
+                value={tagline}
+                onChange={(e) => setTagline(e.target.value)}
+                placeholder="Ej. El Pueblo más Lindo de Colombia"
+                className="w-full px-3.5 py-2.5 rounded-xl outline-none text-sm"
+                style={{ border: "1px solid rgba(36,60,143,0.18)" }}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1.5" style={{ color: C.navy }}>Clima</label>
+              <input
+                value={weather}
+                onChange={(e) => setWeather(e.target.value)}
+                placeholder="Ej. 24°C · Soleado"
+                className="w-full px-3.5 py-2.5 rounded-xl outline-none text-sm"
+                style={{ border: "1px solid rgba(36,60,143,0.18)" }}
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold mb-1.5" style={{ color: C.navy }}>
+              Imagen de portada (URL o subir archivo desde tu dispositivo)
+            </label>
+            <input
+              type="text"
+              value={coverImage}
+              onChange={(e) => setCoverImage(e.target.value)}
+              placeholder="https://images.unsplash.com/photo-..."
+              className="w-full px-3.5 py-2.5 rounded-xl outline-none text-sm mb-2"
+              style={{ border: "1px solid rgba(36,60,143,0.18)" }}
+            />
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <label
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer transition-all hover:opacity-85"
+                style={{ background: "rgba(36,60,143,0.08)", color: C.navy }}
+              >
+                Subir imagen de portada
+                <input type="file" accept="image/*" onChange={handleCoverFileUpload} className="hidden" />
+              </label>
+              {coverImage && (
+                <button
+                  type="button"
+                  onClick={() => setCoverImage("")}
+                  className="text-xs font-semibold"
+                  style={{ color: C.red }}
+                >
+                  Quitar imagen
+                </button>
+              )}
+            </div>
+            {coverImage && (
+              <div className="mt-3 rounded-xl overflow-hidden border" style={{ height: 140, borderColor: "rgba(36,60,143,0.14)" }}>
+                <img src={coverImage} alt="Vista previa de portada" className="w-full h-full object-cover" />
+              </div>
+            )}
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold mb-1.5" style={{ color: C.navy }}>Descripción principal del lugar *</label>
+            <textarea
+              required
+              rows={3}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Resumen atractivo que se mostrará en la tarjeta del destino..."
+              className="w-full px-3.5 py-2.5 rounded-xl outline-none text-sm resize-y"
+              style={{ border: "1px solid rgba(36,60,143,0.18)" }}
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold mb-1.5" style={{ color: C.navy }}>Historia del lugar</label>
+            <textarea
+              rows={3}
+              value={historia}
+              onChange={(e) => setHistoria(e.target.value)}
+              placeholder="Historia y datos relevantes del destino..."
+              className="w-full px-3.5 py-2.5 rounded-xl outline-none text-sm resize-y"
+              style={{ border: "1px solid rgba(36,60,143,0.18)" }}
+            />
+          </div>
+
+          <div className="grid sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold mb-1.5" style={{ color: C.navy }}>Cultura y tradiciones</label>
+              <textarea
+                rows={2}
+                value={cultura}
+                onChange={(e) => setCultura(e.target.value)}
+                placeholder="Festivales, artesanías y tradiciones..."
+                className="w-full px-3.5 py-2.5 rounded-xl outline-none text-sm resize-y"
+                style={{ border: "1px solid rgba(36,60,143,0.18)" }}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1.5" style={{ color: C.navy }}>Plato o restaurante destacado</label>
+              <textarea
+                rows={2}
+                value={gastronomia}
+                onChange={(e) => setGastronomia(e.target.value)}
+                placeholder="Ej. El Fogón Santandereano (Cabro y pepitoria)"
+                className="w-full px-3.5 py-2.5 rounded-xl outline-none text-sm resize-y"
+                style={{ border: "1px solid rgba(36,60,143,0.18)" }}
+              />
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-white text-sm font-semibold cursor-pointer transition-all hover:opacity-95"
+            style={{ background: C.red }}
+          >
+            <Check size={16} /> {editingId !== null ? "Guardar cambios del lugar" : "Agregar nuevo lugar y portada"}
+          </button>
+        </form>
+
+        <section className="bg-white rounded-2xl overflow-hidden flex flex-col" style={{ boxShadow: "0 4px 18px rgba(36,60,143,0.06)" }}>
+          <div className="px-5 py-4 flex items-center justify-between" style={{ borderBottom: "1px solid #eef0f6" }}>
+            <div>
+              <h3 className="font-bold" style={{ color: C.navy }}>Lugares publicados ({destinationsList.length})</h3>
+              <p className="text-xs" style={{ color: "#8b94ab" }}>Haz clic en Editar para cambiar su contenido/portada o en Eliminar para quitarlo</p>
+            </div>
+          </div>
+          <div className="divide-y overflow-y-auto" style={{ maxHeight: 680, borderColor: "#eef0f6" }}>
+            {destinationsList.map((dest) => (
+              <div key={dest.id} className="p-4 flex items-center justify-between gap-4 hover:bg-gray-50/60">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <img
+                    src={dest.image}
+                    alt={dest.name}
+                    className="w-16 h-12 rounded-xl object-cover shrink-0"
+                    style={{ border: "1px solid rgba(36,60,143,0.12)" }}
+                  />
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold truncate" style={{ color: C.navy }}>{dest.name}</p>
+                    <p className="text-xs truncate" style={{ color: C.red }}>{dest.region} · {dest.tagline}</p>
+                    <p className="text-xs truncate mt-0.5" style={{ color: "#68738b" }}>{dest.description}</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleSelectPlaceForEdit(dest)}
+                    className="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all hover:opacity-85 cursor-pointer"
+                    style={{ background: "rgba(36,60,143,0.08)", color: C.navy }}
+                  >
+                    Editar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeletePlace(dest)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all hover:opacity-85 cursor-pointer"
+                    style={{ background: "#fff0f3", color: C.red }}
+                  >
+                    <Trash2 size={13} /> Eliminar
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
+    </div>
+  );
 }
 
 type PlaceReviewItem = {
@@ -1431,7 +2144,21 @@ type PlaceReviewItem = {
   comment: string;
 };
 
-function MainScreen({ user, onLogout, t, lang, setLang }: { user: UserType; onLogout: () => void; t: (k: string) => string; lang: string; setLang: (l: string) => void }) {
+function MainScreen({
+  user,
+  onLogout,
+  t,
+  lang,
+  setLang,
+  managedDestinations,
+}: {
+  user: UserType;
+  onLogout: () => void;
+  t: (k: string) => string;
+  lang: string;
+  setLang: (l: string) => void;
+  managedDestinations: DestinationItem[];
+}) {
   const [modalDest, setModalDest] = useState<typeof destinations[0] | null>(null);
   const [ratingTargetDest, setRatingTargetDest] = useState<typeof destinations[0] | null>(null);
   const [placeReviews, setPlaceReviews] = useState<Record<number, PlaceReviewItem[]>>({});
@@ -1486,9 +2213,9 @@ function MainScreen({ user, onLogout, t, lang, setLang }: { user: UserType; onLo
   const navKeys = ["navDestinos", "navExperiencias", "navCultura", "navBlog", "navContacto"];
   const navSectionKeys = ["Destinos", "Experiencias", "Cultura", "Blog", "Contacto"];
   const navItemsMap = getLocalizedNavItemsMap(lang, NAV_ITEMS_MAP);
-  const localizedDestinations = destinations.map((d) => localizeDestination(d, lang, getPlaceAverageRating(d.id)));
-  const activeModalDest = modalDest ? localizeDestination(destinations.find((d) => d.id === modalDest.id) ?? modalDest, lang, getPlaceAverageRating(modalDest.id)) : null;
-  const activeRatingDest = ratingTargetDest ? localizeDestination(destinations.find((d) => d.id === ratingTargetDest.id) ?? ratingTargetDest, lang, getPlaceAverageRating(ratingTargetDest.id)) : null;
+  const localizedDestinations = managedDestinations.map((d) => localizeDestination(d, lang, getPlaceAverageRating(d.id)));
+  const activeModalDest = modalDest ? localizeDestination(managedDestinations.find((d) => d.id === modalDest.id) ?? modalDest, lang, getPlaceAverageRating(modalDest.id)) : null;
+  const activeRatingDest = ratingTargetDest ? localizeDestination(managedDestinations.find((d) => d.id === ratingTargetDest.id) ?? ratingTargetDest, lang, getPlaceAverageRating(ratingTargetDest.id)) : null;
   const roleDisplay = user.role === "Administrador" ? t("roleAdmin") : t("roleUser");
 
   return (

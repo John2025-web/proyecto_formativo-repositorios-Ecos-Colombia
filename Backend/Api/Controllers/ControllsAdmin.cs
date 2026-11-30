@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using ApiPrueba.models;
 using ApiPrueba.Repositories.@interface;
 using ApiPrueba.Data;
+using ApiPrueba.DBcontext;
 using Microsoft.EntityFrameworkCore;
 
 namespace ApiPrueba.Controllers
@@ -15,11 +16,99 @@ namespace ApiPrueba.Controllers
     {
         private readonly IADMINISTRADORESRepository _administradoresController;
         private readonly AppDbContext _context;
+        private readonly UsuarioService? _usuarios;
 
-        public ADMINISTRADORESController(IADMINISTRADORESRepository administradoresRepository, AppDbContext context)
+        public ADMINISTRADORESController(
+            IADMINISTRADORESRepository administradoresRepository,
+            AppDbContext context,
+            UsuarioService? usuarios = null)
         {
             _administradoresController = administradoresRepository;
             _context = context;
+            _usuarios = usuarios;
+        }
+
+        [HttpDelete("{id}")]
+        public async Task<IActionResult> EliminarPorId(int id)
+        {
+            var admin = await _context.ADMINISTRADORES.FirstOrDefaultAsync(x => x.IdAdmin == id);
+            if (admin == null)
+            {
+                return NotFound(new { mensaje = "Administrador no encontrado." });
+            }
+
+            _context.ADMINISTRADORES.Remove(admin);
+            await _context.SaveChangesAsync();
+
+            if (_usuarios != null)
+            {
+                try
+                {
+                    var user = await _usuarios.usuario.FirstOrDefaultAsync(u => u.Correo == admin.Correo);
+                    if (user != null)
+                    {
+                        user.TipoUsuario = "Usuario";
+                        await _usuarios.SaveChangesAsync();
+                    }
+                }
+                catch
+                {
+                    // Continuar si la tabla Usuario no requiere actualización
+                }
+            }
+
+            return Ok(new { idAdmin = id, mensaje = "Administrador eliminado correctamente." });
+        }
+
+        [HttpPost("asignar/{idUsuario}")]
+        public async Task<IActionResult> AsignarUsuarioComoAdministrador(int idUsuario)
+        {
+            if (_usuarios == null)
+            {
+                return BadRequest(new { mensaje = "Servicio de usuarios no disponible." });
+            }
+
+            var user = await _usuarios.usuario.FirstOrDefaultAsync(u => u.idUsuario == idUsuario);
+            if (user == null)
+            {
+                return NotFound(new { mensaje = "Usuario no encontrado." });
+            }
+
+            var existing = await _context.ADMINISTRADORES
+                .FirstOrDefaultAsync(x => x.Correo == user.Correo);
+            if (existing != null)
+            {
+                return Ok(new
+                {
+                    idAdmin = existing.IdAdmin,
+                    nombre = existing.Nombre,
+                    correo = existing.Correo,
+                    mensaje = "El usuario ya cuenta con permisos de administrador."
+                });
+            }
+
+            var administrador = new ADMINISTRADORES
+            {
+                Nombre = user.Nombre,
+                Correo = user.Correo,
+                PasswordHash = !string.IsNullOrWhiteSpace(user.PasswordHash)
+                    ? user.PasswordHash
+                    : BCrypt.Net.BCrypt.HashPassword("Aa123456*")
+            };
+
+            _context.ADMINISTRADORES.Add(administrador);
+            await _context.SaveChangesAsync();
+
+            user.TipoUsuario = "Administrador";
+            await _usuarios.SaveChangesAsync();
+
+            return Ok(new
+            {
+                idAdmin = administrador.IdAdmin,
+                nombre = administrador.Nombre,
+                correo = administrador.Correo,
+                mensaje = "Usuario asignado como administrador correctamente."
+            });
         }
 
         [HttpPost("crear")]
