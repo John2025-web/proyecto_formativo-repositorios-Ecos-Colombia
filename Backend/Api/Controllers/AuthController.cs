@@ -494,7 +494,7 @@ namespace ApiPrueba.Controllers
             return trimmed.Length <= 150 && RealEmailRegex.IsMatch(trimmed);
         }
 
-        private async Task<(bool Valid, string ResolvedName, string ResolvedEmail, string NormalizedRole)> ResolveCredentialsAsync(
+        private async Task<(bool Valid, string ResolvedName, string ResolvedEmail, string NormalizedRole, string? ErrorMessage)> ResolveCredentialsAsync(
             string identifierInput,
             string password,
             string rolInput)
@@ -511,14 +511,21 @@ namespace ApiPrueba.Controllers
                 var configEmail = _configuration["Auth:Email"] ?? "ecos.colombia1@gmail.com";
                 var configPass = _configuration["Auth:Password"] ?? "Aa123456*";
 
+                var matchesDefaultAdminIdentity =
+                    identifier.Equals(configUser, StringComparison.OrdinalIgnoreCase)
+                    || identifier.Equals(configEmail, StringComparison.OrdinalIgnoreCase)
+                    || identifier.Equals("ecos.colombia1@gmail.com", StringComparison.OrdinalIgnoreCase)
+                    || identifier.Equals("alejogradosena@gmail.com", StringComparison.OrdinalIgnoreCase);
+
                 if (InMemoryAdminPasswordOverrides.TryGetValue(configEmail, out var overrideHash)
                     && (identifier.Equals(configUser, StringComparison.OrdinalIgnoreCase)
                         || identifier.Equals(configEmail, StringComparison.OrdinalIgnoreCase)))
                 {
                     if (BCrypt.Net.BCrypt.Verify(password, overrideHash))
                     {
-                        return (true, configUser, configEmail, normalizedRole);
+                        return (true, configUser, configEmail, normalizedRole, null);
                     }
+                    return (false, string.Empty, string.Empty, normalizedRole, "Contraseña incorrecta.");
                 }
 
                 if (((identifier.Equals(configUser, StringComparison.OrdinalIgnoreCase)
@@ -532,7 +539,12 @@ namespace ApiPrueba.Controllers
                         ? "Alejo"
                         : configUser;
                     var email = IsValidRealEmail(identifier) ? identifier : configEmail;
-                    return (true, name, email, normalizedRole);
+                    return (true, name, email, normalizedRole, null);
+                }
+
+                if (matchesDefaultAdminIdentity)
+                {
+                    return (false, string.Empty, string.Empty, normalizedRole, "Contraseña incorrecta.");
                 }
 
                 try
@@ -540,36 +552,75 @@ namespace ApiPrueba.Controllers
                     using var sqlCts = new CancellationTokenSource(TimeSpan.FromSeconds(4));
                     var administrator = await _administradores.ADMINISTRADORES
                         .FirstOrDefaultAsync(x => x.Correo == identifier || x.Nombre == identifier, sqlCts.Token);
-                    if (administrator != null
-                        && !string.IsNullOrWhiteSpace(administrator.PasswordHash)
-                        && BCrypt.Net.BCrypt.Verify(password, administrator.PasswordHash))
+                    if (administrator != null)
                     {
-                        return (true, administrator.Nombre, administrator.Correo, normalizedRole);
+                        if (!string.IsNullOrWhiteSpace(administrator.PasswordHash)
+                            && BCrypt.Net.BCrypt.Verify(password, administrator.PasswordHash))
+                        {
+                            return (true, administrator.Nombre, administrator.Correo, normalizedRole, null);
+                        }
+                        return (false, string.Empty, string.Empty, normalizedRole, "Contraseña incorrecta.");
                     }
                 }
                 catch
                 {
                     // Si Azure SQL no responde a tiempo, continuar
                 }
+
+                // Verificar si la cuenta pertenece a un Usuario estándar (no es cuenta de administrador)
+                var isKnownUserAccount =
+                    identifier.Equals("turista@ecoscolombia.com", StringComparison.OrdinalIgnoreCase)
+                    || InMemoryRegisteredUsers.ContainsKey(identifier)
+                    || InMemoryRegisteredUsers.Values.Any(u => u.Nombre.Equals(identifier, StringComparison.OrdinalIgnoreCase));
+
+                if (!isKnownUserAccount)
+                {
+                    try
+                    {
+                        using var userCheckCts = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+                        isKnownUserAccount = await _usuarios.usuario
+                            .AnyAsync(x => x.Correo == identifier || x.Nombre == identifier, userCheckCts.Token);
+                    }
+                    catch
+                    {
+                        // Ignorar si SQL no responde
+                    }
+                }
+
+                if (isKnownUserAccount || IsValidRealEmail(identifier))
+                {
+                    return (false, string.Empty, string.Empty, normalizedRole, "No es cuenta de administrador.");
+                }
+
+                return (false, string.Empty, string.Empty, normalizedRole, "Usuario o correo incorrecto.");
             }
             else if (isUser)
             {
-                if (identifier.Equals("ecos.colombia1@gmail.com", StringComparison.OrdinalIgnoreCase)
-                    && (password == "Aa123456*" || password == "#Salomealejo"))
+                if (identifier.Equals("ecos.colombia1@gmail.com", StringComparison.OrdinalIgnoreCase))
                 {
-                    return (true, "Ecos Colombia", "ecos.colombia1@gmail.com", normalizedRole);
+                    if (password == "Aa123456*" || password == "#Salomealejo")
+                    {
+                        return (true, "Ecos Colombia", "ecos.colombia1@gmail.com", normalizedRole, null);
+                    }
+                    return (false, string.Empty, string.Empty, normalizedRole, "Contraseña incorrecta.");
                 }
 
-                if (identifier.Equals("alejogradosena@gmail.com", StringComparison.OrdinalIgnoreCase)
-                    && (password == "#Salomealejo" || password == "Aa123456*"))
+                if (identifier.Equals("alejogradosena@gmail.com", StringComparison.OrdinalIgnoreCase))
                 {
-                    return (true, "Alejo", "alejogradosena@gmail.com", normalizedRole);
+                    if (password == "#Salomealejo" || password == "Aa123456*")
+                    {
+                        return (true, "Alejo", "alejogradosena@gmail.com", normalizedRole, null);
+                    }
+                    return (false, string.Empty, string.Empty, normalizedRole, "Contraseña incorrecta.");
                 }
 
-                if (identifier.Equals("turista@ecoscolombia.com", StringComparison.OrdinalIgnoreCase)
-                    && password == "turista123")
+                if (identifier.Equals("turista@ecoscolombia.com", StringComparison.OrdinalIgnoreCase))
                 {
-                    return (true, "Turista Ecos", "turista@ecoscolombia.com", normalizedRole);
+                    if (password == "turista123")
+                    {
+                        return (true, "Turista Ecos", "turista@ecoscolombia.com", normalizedRole, null);
+                    }
+                    return (false, string.Empty, string.Empty, normalizedRole, "Contraseña incorrecta.");
                 }
 
                 if (InMemoryRegisteredUsers.TryGetValue(identifier, out var localUser)
@@ -577,22 +628,31 @@ namespace ApiPrueba.Controllers
                 {
                     if (BCrypt.Net.BCrypt.Verify(password, localUser.PasswordHash))
                     {
-                        return (true, localUser.Nombre, localUser.Correo, normalizedRole);
+                        return (true, localUser.Nombre, localUser.Correo, normalizedRole, null);
                     }
+                    return (false, string.Empty, string.Empty, normalizedRole, "Contraseña incorrecta.");
                 }
 
+                var sqlQueriedSuccessfully = false;
                 try
                 {
                     using var sqlCts = new CancellationTokenSource(TimeSpan.FromSeconds(4));
                     var user = await _usuarios.usuario.FirstOrDefaultAsync(
                         x => x.Correo == identifier || x.Nombre == identifier,
                         sqlCts.Token);
-                    if (user != null
-                        && user.Activo
-                        && !string.IsNullOrWhiteSpace(user.PasswordHash)
-                        && BCrypt.Net.BCrypt.Verify(password, user.PasswordHash))
+                    sqlQueriedSuccessfully = true;
+                    if (user != null)
                     {
-                        return (true, user.Nombre, user.Correo, normalizedRole);
+                        if (!user.Activo)
+                        {
+                            return (false, string.Empty, string.Empty, normalizedRole, "Esta cuenta de usuario se encuentra deshabilitada.");
+                        }
+                        if (!string.IsNullOrWhiteSpace(user.PasswordHash)
+                            && BCrypt.Net.BCrypt.Verify(password, user.PasswordHash))
+                        {
+                            return (true, user.Nombre, user.Correo, normalizedRole, null);
+                        }
+                        return (false, string.Empty, string.Empty, normalizedRole, "Contraseña incorrecta.");
                     }
                 }
                 catch
@@ -600,16 +660,18 @@ namespace ApiPrueba.Controllers
                     // Si Azure SQL no responde a tiempo, continuar
                 }
 
-                // Respaldo: si Azure SQL está fuera de línea o hibernando pero el usuario ingresa un correo electrónico real válido y contraseña de al menos 6 caracteres, permitir continuar al flujo de verificación por correo
-                if (IsValidRealEmail(identifier) && password.Length >= 6)
+                // Respaldo solo cuando Azure SQL está fuera de línea o hibernando
+                if (!sqlQueriedSuccessfully && IsValidRealEmail(identifier) && password.Length >= 6)
                 {
                     var normalizedMail = identifier.ToLowerInvariant();
                     var fallbackName = normalizedMail.Split('@')[0];
-                    return (true, fallbackName, normalizedMail, normalizedRole);
+                    return (true, fallbackName, normalizedMail, normalizedRole, null);
                 }
+
+                return (false, string.Empty, string.Empty, normalizedRole, "Usuario o correo incorrecto.");
             }
 
-            return (false, string.Empty, string.Empty, normalizedRole);
+            return (false, string.Empty, string.Empty, normalizedRole, "Usuario o contraseña incorrectos.");
         }
 
         [HttpPost("ValidarCredenciales")]
@@ -623,14 +685,14 @@ namespace ApiPrueba.Controllers
                 return BadRequest(new { mensaje = "Usuario o correo, contraseña y rol son obligatorios." });
             }
 
-            var (valid, resolvedName, resolvedEmail, normalizedRole) = await ResolveCredentialsAsync(
+            var (valid, resolvedName, resolvedEmail, normalizedRole, errorMessage) = await ResolveCredentialsAsync(
                 request.Usuario,
                 request.contraseña,
                 request.Rol);
 
             if (!valid)
             {
-                return Unauthorized(new { mensaje = "Usuario/correo o contraseña incorrectos." });
+                return Unauthorized(new { mensaje = errorMessage ?? "Usuario o contraseña incorrectos." });
             }
 
             if (_emailService != null)
@@ -673,14 +735,14 @@ namespace ApiPrueba.Controllers
                     return BadRequest(new { mensaje = "Completa y confirma el código reCAPTCHA e inténtalo de nuevo." });
                 }
 
-                var (validCredentials, resolvedName, resolvedEmail, normalizedRole) = await ResolveCredentialsAsync(
+                var (validCredentials, resolvedName, resolvedEmail, normalizedRole, errorMessage) = await ResolveCredentialsAsync(
                     login.Usuario,
                     login.contraseña,
                     login.Rol);
 
                 if (!validCredentials)
                 {
-                    return Unauthorized();
+                    return Unauthorized(new { mensaje = errorMessage ?? "Usuario o contraseña incorrectos." });
                 }
 
                 if (!IsValidRealEmail(resolvedEmail))
@@ -935,13 +997,13 @@ namespace ApiPrueba.Controllers
                         var existingAdmin = await _administradores.ADMINISTRADORES.FirstOrDefaultAsync(a => a.Correo == correo);
                         if (existingAdmin == null)
                         {
-                            return Unauthorized(new { mensaje = "Este correo de Google no está autorizado como Administrador." });
+                            return Unauthorized(new { mensaje = "No es cuenta de administrador." });
                         }
                         resolvedName = existingAdmin.Nombre;
                     }
                     catch
                     {
-                        return Unauthorized(new { mensaje = "Este correo de Google no está autorizado como Administrador." });
+                        return Unauthorized(new { mensaje = "No es cuenta de administrador." });
                     }
                 }
             }

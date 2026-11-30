@@ -340,7 +340,18 @@ public class AuthControllerTests
         var login = new Login { Usuario = "desconocido", contraseña = "wrongpassword", Rol = "Administrador" };
         var result = await controller.Login(login);
 
-        Assert.IsType<UnauthorizedResult>(result);
+        var unauthorized = Assert.IsType<UnauthorizedObjectResult>(result);
+        Assert.Equal(401, unauthorized.StatusCode);
+
+        var userAsAdmin = await controller.Login(new Login
+        {
+            Usuario = "kevinarevalo405@gmail.com",
+            contraseña = "123456789",
+            Rol = "Administrador"
+        });
+        var userAsAdminUnauthorized = Assert.IsType<UnauthorizedObjectResult>(userAsAdmin);
+        var json = System.Text.Json.JsonSerializer.Serialize(userAsAdminUnauthorized.Value);
+        Assert.Contains("No es cuenta de administrador", json);
     }
 
     [Fact]
