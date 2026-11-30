@@ -2987,10 +2987,21 @@ function MainScreen({
             <div className="max-w-5xl mx-auto px-8 py-6 grid grid-cols-3 gap-8">
               <div className="col-span-1 pr-6 border-r" style={{ borderColor: "rgba(36,60,143,0.08)" }}>
                 <h3 className="font-bold text-base mb-2" style={{ color: C.navy }}>{navItemsMap[activeNav].title}</h3>
-                <p className="text-xs leading-relaxed mb-4" style={{ color: "#9b9baf", fontWeight: 300 }}>{navItemsMap[activeNav].desc}</p>
-                <button onClick={() => setActiveNav(null)} className="flex items-center gap-1 text-xs font-semibold px-4 py-2 rounded-lg text-white" style={{ background: C.red }}>
-                  {t("viewAll")} <ChevronRight size={12} />
-                </button>
+                <p className="text-xs leading-relaxed mb-3" style={{ color: "#9b9baf", fontWeight: 300 }}>{navItemsMap[activeNav].desc}</p>
+                <p
+                  className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-3 py-1.5 rounded-lg"
+                  style={{ color: C.navy, background: "rgba(244,211,94,0.22)", border: "1px solid rgba(244,211,94,0.45)" }}
+                >
+                  {activeNav === "Destinos"
+                    ? "✨ El país de la belleza te espera en cada rincón."
+                    : activeNav === "Experiencias"
+                    ? "🌿 Momentos únicos que se quedan en el corazón."
+                    : activeNav === "Cultura"
+                    ? "🎭 Raíces vivas, ritmos y tradición sin fronteras."
+                    : activeNav === "Blog"
+                    ? "🧭 Viaja seguro y al ritmo de nuestra tierra."
+                    : "💬 Tu próxima gran aventura comienza aquí."}
+                </p>
               </div>
               {activeNav === "Contacto" ? (
                 <div className="col-span-2 flex flex-col gap-4">
