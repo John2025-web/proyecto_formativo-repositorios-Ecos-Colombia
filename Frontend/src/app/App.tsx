@@ -3318,7 +3318,7 @@ function MainScreen({
 
       {/* ── DESTINATIONS ── */}
       <section id="destinos" className="max-w-7xl mx-auto px-6 pb-16" style={{ paddingTop: 80 }}>
-        <div className="flex flex-col md:flex-row items-start md:items-end justify-between mb-6 gap-4">
+        <div className="flex flex-col md:flex-row items-start md:items-end justify-between mb-10 gap-4">
           <div>
             <p className="text-xs font-semibold uppercase tracking-widest mb-1" style={{ color: C.red }}>{t("sectionLabel")}</p>
             <h2 className="text-3xl font-bold" style={{ color: C.navy, fontWeight: 700 }}>{t("sectionTitle")}</h2>
@@ -3341,100 +3341,6 @@ function MainScreen({
               </button>
             </div>
           )}
-        </div>
-
-        {/* ── SEARCH & EXPERIENCE EXPLORER BAR ── */}
-        <div
-          className="bg-white rounded-2xl p-5 mb-8 space-y-4"
-          style={{
-            boxShadow: "0 8px 30px rgba(36,60,143,0.08)",
-            border: "1px solid rgba(36,60,143,0.10)",
-          }}
-        >
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-            <div
-              className="flex-1 flex items-center gap-3 px-4 py-3 rounded-xl"
-              style={{
-                background: "#f8fafc",
-                border: "1.5px solid rgba(36,60,143,0.18)",
-              }}
-            >
-              <Search size={18} style={{ color: C.navy, flexShrink: 0 }} />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => {
-                  setSearchQuery(e.target.value);
-                  setActiveExperienceChip(null);
-                }}
-                placeholder="Escribe un sitio (ej. Cartagena, Monserrate, Tayrona), un evento (ej. carnavales, feria) o una experiencia (ej. buceo, café, senderismo)..."
-                className="w-full bg-transparent text-sm outline-none"
-                style={{ color: C.navy }}
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchQuery("");
-                    setActiveExperienceChip(null);
-                  }}
-                  className="p-1 rounded-lg hover:bg-gray-200 transition-colors cursor-pointer"
-                  style={{ color: "#64748b" }}
-                  title="Limpiar búsqueda"
-                >
-                  <X size={16} />
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-xs font-semibold flex items-center gap-1 mr-1" style={{ color: "#64748b" }}>
-              <Sparkles size={13} style={{ color: C.red }} /> Explorar por evento o experiencia:
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                setSearchQuery("");
-                setActiveExperienceChip(null);
-              }}
-              className="px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer"
-              style={{
-                background: !searchQuery.trim() ? C.navy : "#f1f5f9",
-                color: !searchQuery.trim() ? C.white : "#475569",
-              }}
-            >
-              Todos ({localizedDestinations.length})
-            </button>
-            {EXPERIENCE_SEARCH_CATALOG.map((cat) => {
-              const isSelected =
-                activeExperienceChip === cat.id ||
-                normalizeSearchText(searchQuery) === normalizeSearchText(cat.chipLabel);
-              return (
-                <button
-                  key={cat.id}
-                  type="button"
-                  onClick={() => {
-                    if (isSelected) {
-                      setSearchQuery("");
-                      setActiveExperienceChip(null);
-                    } else {
-                      setSearchQuery(cat.chipLabel);
-                      setActiveExperienceChip(cat.id);
-                    }
-                  }}
-                  className="px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5"
-                  style={{
-                    background: isSelected ? C.red : "rgba(36,60,143,0.06)",
-                    color: isSelected ? C.white : C.navy,
-                  }}
-                >
-                  <span>{cat.icon}</span>
-                  <span>{cat.chipLabel}</span>
-                </button>
-              );
-            })}
-          </div>
         </div>
 
         {searchedDestinations.length === 0 ? (
